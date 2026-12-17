@@ -1,0 +1,8 @@
+Tasks is a free, open-source, offline-first todo app by XIAO KE CHEN.
+
+Features:
+- Six languages: Traditional Chinese, Simplified Chinese, English, Japanese, Korean, Spanish
+- Tasks, categories, priorities, subtasks, repeating tasks, search and statistics
+- Add tasks to your system calendar with reminders
+- AI Ask with your own DeepSeek, OpenAI or Gemini API key stored only on your phone, or a public API
+- All data stored locally on your phone, no account needed
