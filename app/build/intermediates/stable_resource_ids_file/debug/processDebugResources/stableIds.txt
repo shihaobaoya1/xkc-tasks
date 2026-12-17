@@ -1,3 +1,0 @@
-online.xkcblog.app:mipmap/ic_launcher = 0x7f020000
-online.xkcblog.app:mipmap/ic_launcher_round = 0x7f020001
-online.xkcblog.app:drawable/ic_launcher_foreground = 0x7f010000
