@@ -1,0 +1,1518 @@
+package online.xkcblog.app;
+
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.Dialog;
+import android.app.PendingIntent;
+import android.app.TimePickerDialog;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.CalendarContract;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CalendarView;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Tasks - open source, offline-first todo app. Single Activity, pure Java, no AndroidX.
+ * Data lives only on the phone (SharedPreferences). AI keys, if the user adds any,
+ * also live only on the phone and are never written into source code.
+ */
+public class MainActivity extends Activity {
+
+    // ---------- model ----------
+    static class Task {
+        String title;
+        int cat;      // 0 personal 1 work 2 shopping 3 study 4 other
+        int pri;      // 0 low 1 medium 2 high
+        long due;     // millis, 0 = none
+        boolean done;
+        int repeat;   // 0 none 1 daily 2 weekly 3 monthly
+        String sub;   // subtasks, one per line
+        Task(String title, int cat, int pri, long due, boolean done, int repeat, String sub) {
+            this.title = title; this.cat = cat; this.pri = pri; this.due = due;
+            this.done = done; this.repeat = repeat; this.sub = sub == null ? "" : sub;
+        }
+    }
+
+    private final ArrayList<Task> tasks = new ArrayList<>();
+    private boolean dark = false;
+    private int selectedTab = 0;
+    private int lang = 0; // 0 zh-TW 1 zh-CN 2 en 3 ja 4 ko 5 es
+    private String filter = "all"; // all today overdue done cat0..cat4
+    private String query = "";
+    private long pickedDue = 0;
+    private LinearLayout listBox;
+    private TextView statsLine;
+    private FrameLayout rootFrame;
+
+    private static final String[] LANG_NAMES =
+            {"繁體中文", "简体中文", "English", "日本語", "한국어", "Español"};
+
+    // ---------- i18n: every visible string, 6 languages ----------
+    private static final Map<String, String[]> STR = new HashMap<>();
+    private static void put(String k, String tw, String cn, String en, String ja, String ko, String es) {
+        STR.put(k, new String[]{tw, cn, en, ja, ko, es});
+    }
+    static {
+        put("mytasks", "我的任務", "我的任务", "My Tasks", "マイタスク", "내 작업", "Mis tareas");
+        put("search", "🔍 搜尋任務", "🔍 搜索任务", "🔍 Search tasks", "🔍 タスク検索", "🔍 작업 검색", "🔍 Buscar tareas");
+        put("calview", "📅 日曆檢視（點日期看當天任務）", "📅 日历视图（点日期看当天任务）",
+                "📅 Calendar view (tap a date)", "📅 カレンダー表示", "📅 캘린더 보기", "📅 Vista de calendario");
+        put("all", "全部", "全部", "All", "すべて", "전체", "Todo");
+        put("today", "今天", "今天", "Today", "今日", "오늘", "Hoy");
+        put("overdue", "已逾期", "已逾期", "Overdue", "期限切れ", "기한 지남", "Vencido");
+        put("donefilter", "已完成", "已完成", "Completed", "完了", "완료", "Completado");
+        put("addhint", "新增任務… 試試：明天9點開會", "新增任务… 试试：明天9点开会",
+                "Add a task… try: meeting tomorrow 9am", "タスク追加… 例：明日9時会議",
+                "작업 추가… 예: 내일 9시 회의", "Añadir tarea… ej.: reunión mañana 9");
+        put("add", "＋  新增工作", "＋  新增工作", "＋  Add task", "＋  タスク追加", "＋  작업 추가", "＋  Añadir tarea");
+        put("pickdate", "📅 選日期", "📅 选日期", "📅 Pick date", "📅 日付選択", "📅 날짜 선택", "📅 Elegir fecha");
+        put("tasks", "任務", "任务", "Tasks", "タスク", "작업", "Tareas");
+        put("calendar", "日曆", "日历", "Calendar", "カレンダー", "캘린더", "Calendario");
+        put("settings", "設定", "设置", "Settings", "設定", "설정", "Ajustes");
+        put("cat0", "個人", "个人", "Personal", "個人", "개인", "Personal");
+        put("cat1", "工作", "工作", "Work", "仕事", "업무", "Trabajo");
+        put("cat2", "購物", "购物", "Shopping", "買い物", "쇼핑", "Compras");
+        put("cat3", "學習", "学习", "Study", "勉強", "학습", "Estudio");
+        put("cat4", "其他", "其他", "Other", "その他", "기타", "Otro");
+        put("pri0", "低", "低", "Low", "低", "낮음", "Baja");
+        put("pri1", "中", "中", "Medium", "中", "보통", "Media");
+        put("pri2", "高", "高", "High", "高", "높음", "Alta");
+        put("priority", "優先級", "优先级", "Priority", "優先度", "우선순위", "Prioridad");
+        put("rep0", "不重複", "不重复", "No repeat", "繰り返しなし", "반복 없음", "Sin repetir");
+        put("rep1", "每天", "每天", "Daily", "毎日", "매일", "Diario");
+        put("rep2", "每週", "每周", "Weekly", "毎週", "매주", "Semanal");
+        put("rep3", "每月", "每月", "Monthly", "毎月", "매월", "Mensual");
+        put("empty", "這裡還沒有任務，新增一件吧", "这里还没有任务，新增一件吧",
+                "No tasks here yet. Add one!", "タスクはまだありません", "작업이 없습니다", "No hay tareas todavía");
+        put("statsfmt", "共 %d 件，已完成 %d 件", "共 %d 件，已完成 %d 件",
+                "%d tasks, %d completed", "全 %d 件、完了 %d 件", "총 %d개, 완료 %d개", "%d tareas, %d completadas");
+        put("duefmt", "今天到期 %d 件 · 已逾期 %d 件", "今天到期 %d 件 · 已逾期 %d 件",
+                "Due today %d · Overdue %d", "今日期限 %d 件 · 期限切れ %d 件",
+                "오늘 마감 %d개 · 기한 지남 %d개", "Vencen hoy %d · Vencidas %d");
+        put("edit", "編輯任務", "编辑任务", "Edit task", "タスク編集", "작업 편집", "Editar tarea");
+        put("subhint", "子任務，每行一個", "子任务，每行一个", "Subtasks, one per line",
+                "サブタスク（1行に1つ）", "하위 작업, 한 줄에 하나", "Subtareas, una por línea");
+        put("save", "儲存", "保存", "Save", "保存", "저장", "Guardar");
+        put("cancel", "取消", "取消", "Cancel", "キャンセル", "취소", "Cancelar");
+        put("delete", "刪除", "删除", "Delete", "削除", "삭제", "Eliminar");
+        put("deleteask", "確定刪除這件任務？", "确定删除这件任务？", "Delete this task?",
+                "このタスクを削除しますか？", "이 작업을 삭제할까요?", "¿Eliminar esta tarea?");
+        put("addedcal", "已加入「%s」日曆，提前10分鐘通知", "已加入「%s」日历，提前10分钟通知",
+                "Added to calendar \"%s\", reminder 10 min before", "カレンダー「%s」に追加、10分前に通知",
+                "캘린더 \"%s\"에 추가, 10분 전 알림", "Añadido al calendario \"%s\", aviso 10 min antes");
+        put("nocal", "找不到可寫入的日曆，請檢查日曆權限", "找不到可写入的日历，请检查日历权限",
+                "No writable calendar found. Check calendar permission.",
+                "書き込み可能なカレンダーがありません", "쓸 수 있는 캘린더가 없습니다",
+                "No hay calendario editable. Revisa el permiso.");
+        put("calfail", "加入日曆失敗", "加入日历失败", "Failed to add to calendar",
+                "カレンダー追加に失敗", "캘린더 추가 실패", "Error al añadir al calendario");
+        put("aiask", "✦ AI 提問", "✦ AI 提问", "✦ AI Ask", "✦ AI 質問", "✦ AI 질문", "✦ Preguntar a la IA");
+        put("stats", "◔ 統計", "◔ 统计", "◔ Statistics", "◔ 統計", "◔ 통계", "◔ Estadísticas");
+        put("langopt", "語言 Language（六大語言）", "语言 Language（六大语言）",
+                "Language (6 languages)", "言語 Language", "언어 Language", "Idioma Language");
+        put("darkopt", "深色模式切換", "深色模式切换", "Dark mode", "ダークモード", "다크 모드", "Modo oscuro");
+        put("keyopt", "AI API Key 設定", "AI API Key 设置", "AI API Key settings",
+                "AI API Key 設定", "AI API Key 설정", "Ajustes de API Key");
+        put("tutorial", "重新看新手教學", "重新看新手教学", "Replay tutorial",
+                "チュートリアルを再表示", "튜토리얼 다시 보기", "Ver tutorial");
+        put("about", "關於 Tasks", "关于 Tasks", "About Tasks", "Tasks について", "Tasks 정보", "Acerca de Tasks");
+        put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒與 AI 提問",
+                "开源离线待办 App\n数据存手机本地\n支持日历提醒与 AI 提问",
+                "Open-source offline todo app.\nData stays on your phone.\nCalendar reminders and AI chat included.",
+                "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
+                "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
+                "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
+        put("version", "版本 v1.0.0", "版本 v1.0.0", "Version v1.0.0", "バージョン v1.0.0", "버전 v1.0.0", "Versión v1.0.0");
+        put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
+                "作者：XIAO KE CHEN", "제작자: XIAO KE CHEN", "Autor: XIAO KE CHEN");
+        put("privacy", "隱私權政策", "隐私政策", "Privacy Policy", "プライバシーポリシー", "개인정보 처리방침", "Política de privacidad");
+        put("terms", "用戶協議", "用户协议", "Terms of Use", "利用規約", "이용 약관", "Términos de uso");
+        put("close", "關閉", "关闭", "Close", "閉じる", "닫기", "Cerrar");
+        put("agreehint", "點「開始使用」即表示你同意用戶協議與隱私權政策。",
+                "点「开始使用」即表示你同意用户协议与隐私政策。",
+                "By tapping \"Get started\" you agree to the Terms of Use and Privacy Policy.",
+                "「はじめる」をタップすると利用規約とプライバシーポリシーに同意したことになります。",
+                "\"시작하기\"를 누르면 이용 약관과 개인정보 처리방침에 동의한 것으로 봅니다.",
+                "Al tocar «Empezar» aceptas los Términos de uso y la Política de privacidad.");
+        put("privacybody",
+                "隱私權政策\n\n最後更新：2026 年 12 月 17 日\n\n1. 資料儲存\nTasks 是離線優先的待辦 App。你建立的任務、分類、日期、子任務與設定，全部只儲存在你的手機本地（SharedPreferences），不會上傳到作者或任何伺服器。\n\n2. 不收集個人資料\n本 App 不要求註冊帳號，不收集姓名、電話、電子郵件、位置或裝置識別碼，也沒有廣告與第三方追蹤分析。\n\n3. API Key\n你在設定中填寫的 DeepSeek／OpenAI／Gemini API Key 只儲存在你的手機本地，不會傳送給作者，也不會寫入程式碼或公開儲存庫。請自行妥善保管你的 Key。\n\n4. AI 提問\n使用 AI 提問功能時，你輸入的問題會傳送到你所選的 AI 服務（DeepSeek、OpenAI 或 Gemini）；未填 Key 時，問題會傳送到公共 AI API。這些服務如何處理資料，依其各自的隱私政策為準。請勿在問題中輸入密碼等敏感資訊。不使用 AI 提問時，本 App 不會傳送任何任務資料。\n\n5. 日曆與通知權限\n日曆權限只用於在你點選時把任務加入你的系統日曆並設定提醒；通知權限只用於任務到期提醒。權限不會用於其他用途，你可隨時在系統設定中撤銷。\n\n6. 開源\nTasks 為開源軟體，你可以檢視原始碼，確認上述資料處理方式。\n\n7. 政策變更\n本政策如有更新，會隨 App 新版本公布，並更新上方日期。\n\n如有疑問，請聯絡作者XIAO KE CHEN。",
+                "隐私政策\n\n最后更新：2026 年 12 月 17 日\n\n1. 数据存储：任务与设置全部只存手机本地，不上传任何服务器。\n2. 不收集个人资料：无需注册，没有广告与第三方追踪。\n3. API Key 只存手机本地，不会传给作者，请自行保管。\n4. AI 提问时，你的问题会发送到所选 AI 服务（DeepSeek／OpenAI／Gemini，未填 Key 时为公共 AI API），其数据处理依各服务隐私政策为准；请勿输入密码等敏感信息。\n5. 日历与通知权限仅用于加入日历与到期提醒，可随时在系统设置撤销。\n6. 本 App 为开源软件，可检视原始码确认数据处理方式。\n7. 政策更新会随新版本公布。\n\n如有疑问，请联系作者XIAO KE CHEN。",
+                "Privacy Policy\n\nLast updated: December 17, 2026\n\n1. Data storage\nTasks is an offline-first todo app. Your tasks, categories, dates, subtasks and settings are stored only on your phone (SharedPreferences) and are never uploaded to the author or any server.\n\n2. No personal data collection\nNo account is required. The app does not collect your name, phone, email, location or device identifiers, and contains no ads or third-party tracking.\n\n3. API keys\nAny DeepSeek / OpenAI / Gemini API key you enter is stored only on your phone. It is never sent to the author or included in the source code. Keep your key safe.\n\n4. AI Ask\nWhen you use AI Ask, your question is sent to the AI service you selected (DeepSeek, OpenAI or Gemini), or to a public AI API if no key is set. How those services handle data is governed by their own privacy policies. Do not enter passwords or other sensitive information. If you do not use AI Ask, no task data is sent anywhere.\n\n5. Calendar and notification permissions\nCalendar permission is used only to add a task to your system calendar with a reminder when you tap it; notification permission is used only for due reminders. You may revoke them anytime in system settings.\n\n6. Open source\nTasks is open source; you can inspect the code to verify the above.\n\n7. Changes\nUpdates to this policy will be published with new app versions.\n\nQuestions: contact the author, XIAO KE CHEN.",
+                "プライバシーポリシー\n\nタスクと設定は端末内にのみ保存され、サーバーへ送信されません。アカウント登録は不要で、個人情報の収集、広告、追跡はありません。APIキーは端末内にのみ保存されます。AI質問を使う場合、質問文は選択したAIサービス（キー未設定時は公共API）へ送信されます。パスワード等の機密情報は入力しないでください。カレンダーと通知の権限は、タスクの追加と期限通知にのみ使われます。本アプリはオープンソースです。",
+                "개인정보 처리방침\n\n작업과 설정은 휴대폰에만 저장되며 서버로 전송되지 않습니다. 계정 등록이 필요 없고 개인정보 수집, 광고, 추적이 없습니다. API 키는 휴대폰에만 저장됩니다. AI 질문을 사용하면 질문이 선택한 AI 서비스(키가 없으면 공공 API)로 전송됩니다. 비밀번호 같은 민감한 정보는 입력하지 마세요. 캘린더와 알림 권한은 일정 추가와 마감 알림에만 사용됩니다. 이 앱은 오픈소스입니다.",
+                "Política de privacidad\n\nTus tareas y ajustes se guardan solo en tu teléfono y nunca se suben a ningún servidor. No se requiere cuenta ni se recopilan datos personales; no hay anuncios ni rastreo. Tu clave API se guarda solo en el teléfono. Al usar Preguntar a la IA, tu pregunta se envía al servicio de IA elegido (o a una API pública si no hay clave). No introduzcas contraseñas. Los permisos de calendario y notificaciones solo sirven para añadir tareas y avisos. La app es de código abierto.");
+        put("termsbody",
+                "用戶協議\n\n最後更新：2026 年 12 月 17 日\n\n1. 服務內容\nTasks 是由XIAO KE CHEN 開發的免費開源待辦 App，提供離線任務管理、日曆提醒與 AI 提問功能。\n\n2. 開源授權\n本 App 為開源軟體，你可以依其開源授權自由使用、研究與分享原始碼；再發布時請保留原作者署名。\n\n3. 按現狀提供\n本 App 按「現狀」提供，不附任何明示或默示保證。作者不保證功能永遠可用、不中斷或完全無錯誤。因使用本 App 造成的資料遺失或其他損失，作者不承擔責任，重要資料請自行備份。\n\n4. API Key 與費用\nAI 提問可使用你自己的 DeepSeek／OpenAI／Gemini API Key，相關費用與額度由你與該服務商之間的協議決定，須由你自行負責。未填 Key 時使用的公共 AI API 為第三方免費服務，其可用性與回覆品質不作保證。\n\n5. 用戶責任\n你應合法使用本 App，不得利用 AI 提問功能產生違法或侵害他人權利的內容；AI 回覆僅供參考，不構成專業建議，請自行判斷。\n\n6. 第三方服務\nAI 服務與系統日曆為第三方服務，其條款與政策適用於你對該等服務的使用。\n\n7. 協議變更\n本協議如有更新，會隨 App 新版本公布；繼續使用即視為同意更新後的協議。\n\n點「開始使用」即表示你已閱讀並同意本協議與隱私權政策。",
+                "用户协议\n\n最后更新：2026 年 12 月 17 日\n\n1. Tasks 是XIAO KE CHEN 开发的免费开源待办 App。\n2. 你可依开源授权使用与分享原始码，再发布请保留作者署名。\n3. 本 App 按「现状」提供，不附任何保证；数据遗失等损失作者不承担责任，重要数据请自行备份。\n4. 使用自己的 API Key 产生的费用与额度由你自行负责；公共 AI API 为第三方免费服务，不保证可用性。\n5. 请合法使用，AI 回复仅供参考，不构成专业建议。\n6. 第三方 AI 与日历服务适用其各自条款。\n7. 协议更新会随新版本公布，继续使用即视为同意。\n\n点「开始使用」即表示同意本协议与隐私政策。",
+                "Terms of Use\n\nLast updated: December 17, 2026\n\n1. Service\nTasks is a free, open-source todo app by XIAO KE CHEN, with offline task management, calendar reminders and AI Ask.\n\n2. Open-source licence\nYou may use, study and share the source code under its open-source licence; keep the author attribution when redistributing.\n\n3. Provided as is\nThe app is provided \"as is\" without warranties of any kind. The author does not guarantee uninterrupted or error-free operation and is not liable for data loss or other damages. Back up important data yourself.\n\n4. API keys and costs\nIf you use your own DeepSeek / OpenAI / Gemini API key, all fees and quotas are your responsibility under your agreement with that provider. The public AI API used when no key is set is a free third-party service with no availability guarantee.\n\n5. Your responsibilities\nUse the app lawfully. Do not use AI Ask to generate unlawful or infringing content. AI answers are for reference only and are not professional advice.\n\n6. Third-party services\nAI services and the system calendar are third-party services governed by their own terms.\n\n7. Changes\nUpdates will be published with new versions; continued use means acceptance.\n\nBy tapping \"Get started\" you agree to these terms and the Privacy Policy.",
+                "利用規約\n\nTasks はXIAO KE CHEN による無料のオープンソースTodoアプリです。本アプリは「現状のまま」提供され、保証はありません。データ損失等について作者は責任を負いません。自分のAPIキー使用時の料金は利用者の負担です。AIの回答は参考用で専門的助言ではありません。法令を守ってご利用ください。「はじめる」をタップすると本規約とプライバシーポリシーに同意したことになります。",
+                "이용 약관\n\nTasks는 XIAO KE CHEN이 만든 무료 오픈소스 할 일 앱입니다. 앱은 \"있는 그대로\" 제공되며 보증이 없습니다. 데이터 손실 등에 대해 제작자는 책임지지 않습니다. 본인 API 키 사용 요금은 사용자가 부담합니다. AI 답변은 참고용이며 전문 조언이 아닙니다. 법을 지켜 사용하세요. \"시작하기\"를 누르면 본 약관과 개인정보 처리방침에 동의한 것으로 봅니다.",
+                "Términos de uso\n\nTasks es una app gratuita y de código abierto de XIAO KE CHEN. Se ofrece «tal cual», sin garantías; el autor no responde por pérdida de datos. Los costes de tu propia clave API corren por tu cuenta. Las respuestas de la IA son solo orientativas. Úsala conforme a la ley. Al tocar «Empezar» aceptas estos términos y la Política de privacidad.");
+        put("setlang", "設定您的語言", "设置您的语言", "Set your language",
+                "言語を設定", "언어 설정", "Configura tu idioma");
+        put("current", "（當前）", "（当前）", " (current)", "（現在）", " (현재)", " (actual)");
+        put("ok", "好", "好", "OK", "OK", "확인", "Vale");
+        put("prev", "上一頁", "上一页", "Back", "戻る", "이전", "Atrás");
+        put("next", "下一步", "下一步", "Next", "次へ", "다음", "Siguiente");
+        put("start", "開始使用", "开始使用", "Get started", "はじめる", "시작하기", "Empezar");
+        put("ob0t", "設定您的語言", "设置您的语言", "Set your language", "言語を設定", "언어 설정", "Configura tu idioma");
+        put("ob0b", "選擇介面語言，之後隨時可在設定裡切換。",
+                "选择界面语言，之后随时可在设置里切换。",
+                "Choose the interface language. You can change it anytime in Settings.",
+                "表示言語を選んでください。設定でいつでも変更できます。",
+                "인터페이스 언어를 선택하세요. 설정에서 언제든 바꿀 수 있습니다.",
+                "Elige el idioma. Puedes cambiarlo en Ajustes.");
+        put("ob1t", "第一步：新增任務", "第一步：新增任务", "Step 1: Add a task",
+                "ステップ1：タスク追加", "1단계: 작업 추가", "Paso 1: Añade una tarea");
+        put("ob1b", "在上方輸入框打字，試試「明天9點開會」，日期和分類會自動解析。點任務可以編輯和加子任務。",
+                "在上方输入框打字，试试「明天9点开会」，日期和分类会自动解析。点任务可以编辑和加子任务。",
+                "Type in the box above, e.g. \"meeting tomorrow 9am\" — date and category are detected. Tap a task to edit it and add subtasks.",
+                "上の入力欄に「明日9時会議」と打つと日付と分類を自動判定。タスクをタップで編集できます。",
+                "위 입력란에 \"내일 9시 회의\"라고 쓰면 날짜와 분류가 자동 인식됩니다. 작업을 눌러 편집하세요.",
+                "Escribe arriba, ej. «reunión mañana 9»: la fecha y categoría se detectan solas. Toca una tarea para editarla.");
+        put("ob2t", "第二步：功能區", "第二步：功能区", "Step 2: The bottom bar",
+                "ステップ2：下部バー", "2단계: 하단 바", "Paso 2: La barra inferior");
+        put("ob2b", "底部功能區：任務看清單、日曆看當天、設定裡集中了 AI 提問、統計、語言和深色模式。",
+                "底部功能区：任务看清单、日历看当天、设置里集中了 AI 提问、统计、语言和深色模式。",
+                "Bottom bar: Tasks for your list, Calendar for the day, and Settings holds AI Ask, statistics, language and dark mode.",
+                "下部バー：タスク一覧、カレンダー、設定（AI質問・統計・言語・ダークモード）。",
+                "하단 바: 작업 목록, 캘린더, 설정(AI 질문·통계·언어·다크 모드).",
+                "Barra inferior: Tareas, Calendario y Ajustes (IA, estadísticas, idioma y modo oscuro).");
+        put("ob3t", "完成！", "完成！", "All set!", "完了！", "완료!", "¡Listo!");
+        put("ob3b", "你學會了。任務存手機本地，點任務旁的 📆 可加入系統日曆並提前通知。開始使用吧！",
+                "你学会了。任务存手机本地，点任务旁的 📆 可加入系统日历并提前通知。开始使用吧！",
+                "You are ready. Tasks stay on your phone; tap 📆 on a task to add it to your system calendar with a reminder.",
+                "準備完了。タスクは端末に保存され、📆でシステムカレンダーに追加できます。",
+                "준비 완료. 작업은 휴대폰에 저장되고 📆를 누르면 시스템 캘린더에 추가됩니다.",
+                "Listo. Las tareas quedan en tu teléfono; toca 📆 para añadirlas al calendario con aviso.");
+        put("statstitle", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
+        put("statsbody", "總任務 %d 件\n已完成 %d 件（%d%%）\n今天到期 %d 件\n已逾期 %d 件",
+                "总任务 %d 件\n已完成 %d 件（%d%%）\n今天到期 %d 件\n已逾期 %d 件",
+                "Total %d\nCompleted %d (%d%%)\nDue today %d\nOverdue %d",
+                "全 %d 件\n完了 %d 件（%d%%）\n今日期限 %d 件\n期限切れ %d 件",
+                "총 %d개\n완료 %d개 (%d%%)\n오늘 마감 %d개\n기한 지남 %d개",
+                "Total %d\nCompletadas %d (%d%%)\nVencen hoy %d\nVencidas %d");
+        put("aihint", "問 AI，或打「明天9點開會」直接建任務…",
+                "问 AI，或打「明天9点开会」直接建任务…",
+                "Ask AI, or type \"meeting tomorrow 9am\" to create a task…",
+                "AIに質問、またはタスクを入力…", "AI에게 묻거나 작업을 입력…",
+                "Pregunta a la IA o escribe una tarea…");
+        put("send", "送出", "发送", "Send", "送信", "보내기", "Enviar");
+        put("thinking", "思考中…", "思考中…", "Thinking…", "考え中…", "생각 중…", "Pensando…");
+        put("aifail", "AI 連不上，請檢查網路或 Key 設定。", "AI 连不上，请检查网络或 Key 设置。",
+                "Could not reach AI. Check network or key settings.",
+                "AIに接続できません。ネットワークかキーを確認してください。",
+                "AI에 연결할 수 없습니다. 네트워크나 키를 확인하세요.",
+                "No se pudo conectar con la IA. Revisa la red o la clave.");
+        put("keytitle", "AI API Key（只存手機）", "AI API Key（只存手机）",
+                "AI API Key (stored on phone only)", "AI API Key（端末内のみ）",
+                "AI API Key (휴대폰에만 저장)", "API Key (solo en el teléfono)");
+        put("keyhint", "貼上 Key，留空用公共 API", "粘贴 Key，留空用公共 API",
+                "Paste key, empty = public API", "キーを貼り付け、空欄で公共API",
+                "키 붙여넣기, 비우면 공공 API", "Pega la clave, vacío = API pública");
+        put("keysaved", "Key 已儲存（只存手機）", "Key 已保存（只存手机）",
+                "Key saved on this phone only", "キーを保存しました", "키가 저장되었습니다",
+                "Clave guardada en el teléfono");
+        put("created", "已建立任務：%s", "已创建任务：%s", "Task created: %s",
+                "タスクを作成：%s", "작업 생성: %s", "Tarea creada: %s");
+        put("none", "沒有", "没有", "None", "なし", "없음", "Ninguna");
+        put("duelabel", "到期", "到期", "Due", "期限", "마감", "Vence");
+    }
+    private String t(String key) {
+        String[] v = STR.get(key);
+        return v == null ? key : v[lang];
+    }
+    private String[] cats() { return new String[]{t("cat0"), t("cat1"), t("cat2"), t("cat3"), t("cat4")}; }
+    private String[] pris() { return new String[]{t("pri0"), t("pri1"), t("pri2")}; }
+    private String[] reps() { return new String[]{t("rep0"), t("rep1"), t("rep2"), t("rep3")}; }
+
+    // ---------- theme ----------
+    private int textC() { return dark ? 0xFFE8EAED : 0xFF202124; }
+    private int mutedC() { return dark ? 0xFF9AA0A6 : 0xFF5F6368; }
+    private int cardC() { return dark ? 0xFF2D2E30 : 0xFFFFFFFF; }
+    private int chipC() { return dark ? 0xFF3C4043 : 0xFFE8F0FE; }
+    private int bgC() { return dark ? 0xFF202124 : 0xFFF8F9FA; }
+    private static final int BLUE = 0xFF1A73E8;
+
+    private GradientDrawable bg(int color, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        return g;
+    }
+    private TextView tv(String s, float size, int color, boolean bold) {
+        TextView v = new TextView(this);
+        v.setText(s);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        return v;
+    }
+    private LinearLayout.LayoutParams lp(int w, int h, float weight) {
+        return new LinearLayout.LayoutParams(w, h, weight);
+    }
+    private LinearLayout.LayoutParams margins(LinearLayout.LayoutParams p, int l, int top, int r, int b) {
+        p.setMargins(l, top, r, b);
+        return p;
+    }
+
+    private SharedPreferences prefs() { return getSharedPreferences("tasks", MODE_PRIVATE); }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        dark = prefs().getBoolean("dark", false);
+        lang = prefs().getInt("langIdx", 0);
+        if (lang < 0 || lang > 5) lang = 0;
+        load();
+        build();
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{
+                    "android.permission.POST_NOTIFICATIONS",
+                    "android.permission.READ_CALENDAR",
+                    "android.permission.WRITE_CALENDAR"}, 1);
+        } else {
+            requestPermissions(new String[]{
+                    "android.permission.READ_CALENDAR",
+                    "android.permission.WRITE_CALENDAR"}, 1);
+        }
+        if (!prefs().getBoolean("onboarded", false)) onboarding();
+    }
+
+    // ---------- main UI (Google Tasks style) ----------
+    private void build() {
+        rootFrame = new FrameLayout(this);
+        rootFrame.setBackgroundColor(bgC());
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(48, 140, 48, 260);
+        scroll.addView(root);
+        rootFrame.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // header
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = tv(t("mytasks"), 26, textC(), false);
+        head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView themeBtn = tv(dark ? "☀" : "🌙", 22, textC(), false);
+        themeBtn.setPadding(24, 12, 24, 12);
+        themeBtn.setOnClickListener(v -> {
+            dark = !dark;
+            prefs().edit().putBoolean("dark", dark).apply();
+            build();
+        });
+        head.addView(themeBtn);
+        root.addView(head);
+
+        statsLine = tv("", 14, mutedC(), false);
+        statsLine.setPadding(0, 12, 0, 4);
+        root.addView(statsLine);
+
+        // search
+        EditText search = new EditText(this);
+        search.setHint(t("search"));
+        search.setTextColor(textC());
+        search.setHintTextColor(mutedC());
+        search.setText(query);
+        search.setSelection(query.length());
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                query = s.toString().trim();
+                refreshList();
+            }
+        });
+        root.addView(search, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 8));
+
+        // calendar view toggle
+        TextView calBtn = tv(t("calview"), 15, textC(), true);
+        calBtn.setBackground(bg(chipC(), 32));
+        calBtn.setPadding(36, 24, 36, 24);
+        root.addView(calBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
+        CalendarView cal = new CalendarView(this);
+        cal.setVisibility(View.GONE);
+        cal.setOnDateChangeListener((view, year, month, day) -> {
+            Calendar c = Calendar.getInstance();
+            c.set(year, month, day, 0, 0, 0);
+            long start = c.getTimeInMillis();
+            long end = start + 86400000L;
+            StringBuilder sb = new StringBuilder();
+            for (Task task : tasks) {
+                if (task.due >= start && task.due < end) {
+                    sb.append(task.done ? "✓ " : "• ").append(task.title).append("\n");
+                }
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle(year + "/" + (month + 1) + "/" + day)
+                    .setMessage(sb.length() == 0 ? t("empty") : sb.toString().trim())
+                    .setPositiveButton(t("ok"), null).show();
+        });
+        root.addView(cal);
+        calBtn.setOnClickListener(v ->
+                cal.setVisibility(cal.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+
+        // filter chips
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] filters = {{"all", t("all")}, {"today", t("today")},
+                {"overdue", t("overdue")}, {"done", t("donefilter")},
+                {"cat0", t("cat0")}, {"cat1", t("cat1")}, {"cat2", t("cat2")},
+                {"cat3", t("cat3")}, {"cat4", t("cat4")}};
+        for (String[] f : filters) {
+            final String key = f[0];
+            TextView chip = tv(f[1], 14, filter.equals(key) ? Color.WHITE : textC(), false);
+            chip.setBackground(bg(filter.equals(key) ? BLUE : chipC(), 40));
+            chip.setPadding(36, 18, 36, 18);
+            chip.setOnClickListener(v -> { filter = key; build(); });
+            chipRow.addView(chip, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 16, 8));
+        }
+        hsv.addView(chipRow);
+        root.addView(hsv);
+
+        // add card
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(bg(cardC(), 24));
+        card.setPadding(40, 32, 40, 40);
+        root.addView(card, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 16));
+
+        EditText input = new EditText(this);
+        input.setHint(t("addhint"));
+        input.setTextColor(textC());
+        input.setHintTextColor(mutedC());
+        card.addView(input);
+
+        LinearLayout spRow = new LinearLayout(this);
+        spRow.setOrientation(LinearLayout.HORIZONTAL);
+        Spinner catSp = spinner(cats());
+        Spinner priSp = spinner(pris());
+        priSp.setSelection(1);
+        Spinner repSp = spinner(reps());
+        spRow.addView(catSp, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        spRow.addView(priSp, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        spRow.addView(repSp, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        card.addView(spRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 16));
+
+        TextView dateBtn = tv(pickedDue > 0 ? "📅 " + fmt(pickedDue) : t("pickdate"), 15, textC(), false);
+        dateBtn.setBackground(bg(chipC(), 28));
+        dateBtn.setPadding(36, 24, 36, 24);
+        dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
+            pickedDue = ms;
+            dateBtn.setText("📅 " + fmt(ms));
+        }));
+        card.addView(dateBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
+
+        Button add = new Button(this);
+        add.setText(t("add"));
+        add.setTextColor(Color.WHITE);
+        add.setBackground(bg(BLUE, 40));
+        add.setPadding(0, 28, 0, 28);
+        add.setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty()) return;
+            Task task = parseNatural(text);
+            // explicit spinner choices win when user changed them from defaults
+            if (catSp.getSelectedItemPosition() != 0) task.cat = catSp.getSelectedItemPosition();
+            task.pri = Math.max(task.pri, priSp.getSelectedItemPosition() == 1 ? task.pri
+                    : priSp.getSelectedItemPosition());
+            if (repSp.getSelectedItemPosition() != 0) task.repeat = repSp.getSelectedItemPosition();
+            if (pickedDue > 0) task.due = pickedDue;
+            tasks.add(0, task);
+            pickedDue = 0;
+            save();
+            scheduleReminder(task);
+            build();
+        });
+        card.addView(add);
+
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(listBox);
+
+        // bottom glass pill bar: tasks / calendar / settings, evenly spread, centered
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER);
+        GradientDrawable glass = bg(dark ? 0xE62D2E30 : 0xF2FFFFFF, 56);
+        nav.setBackground(glass);
+        nav.setPadding(16, 14, 16, 18);
+        String[][] tabs = {{"✓", t("tasks")}, {"⚙", t("settings")}};
+        for (int i = 0; i < tabs.length; i++) {
+            final int idx = i;
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(8, 10, 8, 10);
+            cell.setBackground(bg(idx==selectedTab?0xFFD3E3FD:(dark?0xFF2C2822:0xFFF1F3F4),48));
+            TextView icon = tv(tabs[i][0], 22, textC(), false);
+            icon.setGravity(Gravity.CENTER);
+            TextView label = tv(tabs[i][1], 12, textC(), true);
+            label.setGravity(Gravity.CENTER);
+            cell.addView(icon, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+            cell.addView(label, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+            cell.setOnClickListener(v -> {
+                selectedTab = idx;
+                if (idx == 0) { filter = "all"; build(); }
+                else { build(); settingsPage(); }
+            });
+            nav.addView(cell, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        navLp.gravity = Gravity.BOTTOM;
+        navLp.setMargins(36, 0, 36, 48);
+        rootFrame.addView(nav, navLp);
+
+        setContentView(rootFrame);
+        refreshList();
+    }
+
+    private Spinner spinner(String[] items) {
+        Spinner sp = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, items) {
+            @Override public View getView(int pos, View convert, ViewGroup parent) {
+                View v = super.getView(pos, convert, parent);
+                if (v instanceof TextView) ((TextView) v).setTextColor(textC());
+                return v;
+            }
+        };
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+        return sp;
+    }
+
+    private String fmt(long ms) {
+        return new SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(new Date(ms));
+    }
+
+    private interface DateCallback { void onPicked(long ms); }
+
+    private void pickDateTime(DateCallback cb) {
+        Calendar now = Calendar.getInstance();
+        new DatePickerDialog(this, (view, year, month, day) -> {
+            new TimePickerDialog(this, (v2, hour, minute) -> {
+                Calendar c = Calendar.getInstance();
+                c.set(year, month, day, hour, minute, 0);
+                c.set(Calendar.MILLISECOND, 0);
+                cb.onPicked(c.getTimeInMillis());
+            }, 9, 0, true).show();
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH),
+                now.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private void refreshList() {
+        if (listBox == null) return;
+        listBox.removeAllViews();
+        long todayStart = startOfToday();
+        int done = 0, dueToday = 0, overdue = 0;
+        for (Task task : tasks) {
+            if (task.done) done++;
+            else if (task.due >= todayStart && task.due < todayStart + 86400000L) dueToday++;
+            else if (task.due > 0 && task.due < todayStart) overdue++;
+        }
+        if (statsLine != null) {
+            statsLine.setText(String.format(t("statsfmt"), tasks.size(), done)
+                    + "\n" + String.format(t("duefmt"), dueToday, overdue));
+        }
+        boolean any = false;
+        for (Task task : tasks) {
+            if (!matches(task, todayStart)) continue;
+            any = true;
+            listBox.addView(taskRow(task));
+        }
+        if (!any) {
+            TextView empty = tv(t("empty"), 15, mutedC(), false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, 64, 0, 64);
+            listBox.addView(empty);
+        }
+    }
+
+    private long startOfToday() {
+        Calendar c = Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    private boolean matches(Task task, long todayStart) {
+        if (!query.isEmpty()
+                && !task.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))
+                && !task.sub.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        switch (filter) {
+            case "today":
+                return !task.done && task.due >= todayStart && task.due < todayStart + 86400000L;
+            case "overdue":
+                return !task.done && task.due > 0 && task.due < todayStart;
+            case "done":
+                return task.done;
+            case "cat0": case "cat1": case "cat2": case "cat3": case "cat4":
+                return task.cat == Integer.parseInt(filter.substring(3));
+            default:
+                return true;
+        }
+    }
+
+    private View taskRow(final Task task) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setBackground(bg(cardC(), 24));
+        item.setPadding(32, 28, 32, 28);
+
+        CheckBox cb = new CheckBox(this);
+        cb.setChecked(task.done);
+        cb.setOnCheckedChangeListener((button, checked) -> {
+            task.done = checked;
+            if (checked && task.repeat > 0 && task.due > 0) {
+                Calendar c = Calendar.getInstance();
+                c.setTimeInMillis(task.due);
+                if (task.repeat == 1) c.add(Calendar.DAY_OF_YEAR, 1);
+                else if (task.repeat == 2) c.add(Calendar.WEEK_OF_YEAR, 1);
+                else c.add(Calendar.MONTH, 1);
+                Task next = new Task(task.title, task.cat, task.pri,
+                        c.getTimeInMillis(), false, task.repeat, task.sub);
+                tasks.add(0, next);
+                scheduleReminder(next);
+            }
+            save();
+            refreshList();
+        });
+        item.addView(cb);
+
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        TextView title = tv(task.title, 17, textC(), false);
+        if (task.done) {
+            title.setPaintFlags(title.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            title.setTextColor(mutedC());
+        }
+        mid.addView(title);
+        String meta = (task.pri == 2 ? "★ " : "") + cats()[task.cat]
+                + " · " + t("priority") + pris()[task.pri]
+                + (task.repeat > 0 ? " · " + reps()[task.repeat] : "")
+                + (task.due > 0 ? " · " + t("duelabel") + " " + fmt(task.due) : "");
+        mid.addView(tv(meta, 13, mutedC(), false));
+        if (!task.sub.trim().isEmpty()) {
+            for (String line : task.sub.split("\n")) {
+                if (!line.trim().isEmpty()) mid.addView(tv("  ☐ " + line.trim(), 13, mutedC(), false));
+            }
+        }
+        mid.setOnClickListener(v -> editTask(task));
+        item.addView(mid, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        TextView calBtn = tv("📆", 20, textC(), false);
+        calBtn.setPadding(20, 16, 20, 16);
+        calBtn.setOnClickListener(v -> addToCalendar(task));
+        item.addView(calBtn);
+
+        TextView delBtn = tv("🗑", 18, mutedC(), false);
+        delBtn.setPadding(20, 16, 20, 16);
+        delBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(t("delete"))
+                .setMessage(t("deleteask") + "\n" + task.title)
+                .setPositiveButton(t("delete"), (d, w) -> {
+                    tasks.remove(task);
+                    save();
+                    refreshList();
+                })
+                .setNegativeButton(t("cancel"), null).show());
+        item.addView(delBtn);
+
+        LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        p.setMargins(0, 0, 0, 16);
+        item.setLayoutParams(p);
+        return item;
+    }
+
+    private void editTask(final Task task) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(56, 32, 56, 8);
+        EditText titleIn = new EditText(this);
+        titleIn.setText(task.title);
+        titleIn.setTextColor(textC());
+        box.addView(titleIn);
+        EditText subIn = new EditText(this);
+        subIn.setHint(t("subhint"));
+        subIn.setText(task.sub);
+        subIn.setMinLines(2);
+        subIn.setTextColor(textC());
+        subIn.setHintTextColor(mutedC());
+        box.addView(subIn);
+        Spinner catSp = spinner(cats());
+        catSp.setSelection(task.cat);
+        Spinner priSp = spinner(pris());
+        priSp.setSelection(task.pri);
+        Spinner repSp = spinner(reps());
+        repSp.setSelection(task.repeat);
+        box.addView(catSp);
+        box.addView(priSp);
+        box.addView(repSp);
+        final long[] dueHolder = {task.due};
+        TextView dateBtn = tv(task.due > 0 ? "📅 " + fmt(task.due) : t("pickdate"), 15, textC(), false);
+        dateBtn.setPadding(24, 24, 24, 24);
+        dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
+            dueHolder[0] = ms;
+            dateBtn.setText("📅 " + fmt(ms));
+        }));
+        box.addView(dateBtn);
+        new AlertDialog.Builder(this)
+                .setTitle(t("edit"))
+                .setView(box)
+                .setPositiveButton(t("save"), (d, w) -> {
+                    String nt = titleIn.getText().toString().trim();
+                    if (!nt.isEmpty()) task.title = nt;
+                    task.sub = subIn.getText().toString();
+                    task.cat = catSp.getSelectedItemPosition();
+                    task.pri = priSp.getSelectedItemPosition();
+                    task.repeat = repSp.getSelectedItemPosition();
+                    task.due = dueHolder[0];
+                    save();
+                    scheduleReminder(task);
+                    refreshList();
+                })
+                .setNegativeButton(t("cancel"), null).show();
+    }
+
+    // ---------- natural language quick add ----------
+    private Task parseNatural(String raw) {
+        String text = raw.trim();
+        String low = text.toLowerCase(Locale.ROOT);
+        Calendar c = Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY, 9);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        boolean hasDate = false;
+        if (text.contains("後天") || text.contains("后天") || low.contains("day after tomorrow")) {
+            c.add(Calendar.DAY_OF_YEAR, 2); hasDate = true;
+        } else if (text.contains("明天") || low.contains("tomorrow")
+                || text.contains("明日") || text.contains("내일") || low.contains("mañana")) {
+            c.add(Calendar.DAY_OF_YEAR, 1); hasDate = true;
+        } else if (text.contains("今天") || low.contains("today") || text.contains("今日")
+                || text.contains("오늘") || low.contains("hoy")) {
+            hasDate = true;
+        }
+        Matcher hm = Pattern.compile("(\\d{1,2})\\s*(點|点|時|时|:00|am|pm)").matcher(low);
+        if (hm.find()) {
+            int hour = Integer.parseInt(hm.group(1));
+            if ("pm".equals(hm.group(2)) && hour < 12) hour += 12;
+            if (hour >= 0 && hour <= 23) {
+                c.set(Calendar.HOUR_OF_DAY, hour);
+                hasDate = true;
+            }
+        }
+        if ((text.contains("下午") || text.contains("晚上")) && c.get(Calendar.HOUR_OF_DAY) < 12) {
+            c.add(Calendar.HOUR_OF_DAY, 12);
+        }
+        int cat = 0;
+        if (containsAny(text, "開會", "开会", "會議", "会议", "工作", "報告", "报告")
+                || containsAny(low, "meeting", "work", "report")) cat = 1;
+        else if (containsAny(text, "買", "买", "購物", "购物", "超市", "牛奶")
+                || containsAny(low, "buy", "shop", "milk")) cat = 2;
+        else if (containsAny(text, "讀", "读", "學習", "学习", "英文", "考試", "考试", "作業", "作业")
+                || containsAny(low, "study", "read", "exam")) cat = 3;
+        int pri = 1;
+        if (containsAny(text, "緊急", "紧急", "重要", "急")
+                || containsAny(low, "urgent", "important")) pri = 2;
+        int repeat = 0;
+        if (text.contains("每天") || low.contains("daily") || low.contains("every day")) repeat = 1;
+        else if (text.contains("每週") || text.contains("每周") || low.contains("weekly")) repeat = 2;
+        else if (text.contains("每月") || low.contains("monthly")) repeat = 3;
+        if (repeat > 0) hasDate = true;
+        String title = text
+                .replaceAll("明天|後天|后天|今天|明日|今日|내일|오늘", "")
+                .replaceAll("(?i)tomorrow|today|day after tomorrow|mañana|hoy", "")
+                .replaceAll("\\d{1,2}\\s*(點|点|時|时|:00|am|pm)", "")
+                .replaceAll("每天|每週|每周|每月", "")
+                .trim();
+        if (title.isEmpty()) title = text;
+        return new Task(title, cat, pri, hasDate ? c.getTimeInMillis() : 0, false, repeat, "");
+    }
+
+    private boolean containsAny(String s, String... keys) {
+        for (String k : keys) if (s.contains(k)) return true;
+        return false;
+    }
+
+    // ---------- persistence ----------
+    private void save() {
+        StringBuilder sb = new StringBuilder();
+        for (Task task : tasks) {
+            sb.append(esc(task.title)).append('\u0001')
+                    .append(task.cat).append('\u0001')
+                    .append(task.pri).append('\u0001')
+                    .append(task.due).append('\u0001')
+                    .append(task.done ? 1 : 0).append('\u0001')
+                    .append(task.repeat).append('\u0001')
+                    .append(esc(task.sub)).append('\n');
+        }
+        prefs().edit().putString("data3", sb.toString()).apply();
+    }
+
+    private String esc(String s) {
+        return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\u0001", " ");
+    }
+    private String unesc(String s) {
+        return s.replace("\\n", "\n").replace("\\\\", "\\");
+    }
+
+    private void load() {
+        tasks.clear();
+        String data = prefs().getString("data3", "");
+        if (data == null || data.isEmpty()) return;
+        for (String line : data.split("\n")) {
+            if (line.trim().isEmpty()) continue;
+            String[] p = line.split("\u0001", -1);
+            if (p.length < 7) continue;
+            try {
+                tasks.add(new Task(unesc(p[0]),
+                        clamp(Integer.parseInt(p[1]), 0, 4),
+                        clamp(Integer.parseInt(p[2]), 0, 2),
+                        Long.parseLong(p[3]),
+                        "1".equals(p[4]),
+                        clamp(Integer.parseInt(p[5]), 0, 3),
+                        unesc(p[6])));
+            } catch (NumberFormatException ignored) {
+                // skip a corrupted line instead of crashing
+            }
+        }
+    }
+
+    private int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // ---------- reminder notification ----------
+    private void scheduleReminder(Task task) {
+        if (task.done || task.due <= System.currentTimeMillis()) return;
+        Intent intent = new Intent(this, ReminderReceiver.class);
+        intent.putExtra("title", task.title);
+        int req = (int) (task.due / 1000) ^ task.title.hashCode();
+        PendingIntent pi = PendingIntent.getBroadcast(this, req, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        if (am == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, task.due, pi);
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, task.due, pi);
+            }
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, task.due, pi);
+        }
+    }
+
+    // ---------- system calendar ----------
+    private void addToCalendar(Task task) {
+        try {
+            long calId = -1;
+            String calName = "";
+            Cursor cur = getContentResolver().query(
+                    CalendarContract.Calendars.CONTENT_URI,
+                    new String[]{CalendarContract.Calendars._ID,
+                            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME},
+                    CalendarContract.Calendars.VISIBLE + "=1 AND "
+                            + CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=500",
+                    null,
+                    CalendarContract.Calendars.IS_PRIMARY + " DESC");
+            if (cur != null) {
+                if (cur.moveToFirst()) {
+                    calId = cur.getLong(0);
+                    calName = cur.getString(1);
+                }
+                cur.close();
+            }
+            if (calId < 0) {
+                Toast.makeText(this, t("nocal"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            long begin = task.due > 0 ? task.due : System.currentTimeMillis() + 3600000L;
+            ContentValues cv = new ContentValues();
+            cv.put(CalendarContract.Events.CALENDAR_ID, calId);
+            cv.put(CalendarContract.Events.TITLE, task.title);
+            cv.put(CalendarContract.Events.DESCRIPTION, cats()[task.cat] + " · Tasks");
+            cv.put(CalendarContract.Events.DTSTART, begin);
+            cv.put(CalendarContract.Events.DTEND, begin + 3600000L);
+            cv.put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().getID());
+            cv.put(CalendarContract.Events.HAS_ALARM, 1);
+            Uri uri = getContentResolver().insert(CalendarContract.Events.CONTENT_URI, cv);
+            if (uri == null) {
+                Toast.makeText(this, t("calfail"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            long eventId = Long.parseLong(uri.getLastPathSegment());
+            ContentValues rv = new ContentValues();
+            rv.put(CalendarContract.Reminders.EVENT_ID, eventId);
+            rv.put(CalendarContract.Reminders.MINUTES, 10);
+            rv.put(CalendarContract.Reminders.METHOD,
+                    CalendarContract.Reminders.METHOD_ALERT);
+            getContentResolver().insert(CalendarContract.Reminders.CONTENT_URI, rv);
+            Toast.makeText(this, String.format(t("addedcal"), calName),
+                    Toast.LENGTH_LONG).show();
+        } catch (SecurityException e) {
+            Toast.makeText(this, t("nocal"), Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, t("calfail"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // ---------- settings (AI / stats / language / dark / key / tutorial / about) ----------
+    private void settingsPage() {
+        String[] opts = {t("aiask"), t("stats"), t("langopt"), t("darkopt"),
+                t("keyopt"), t("tutorial"), t("about")};
+        new AlertDialog.Builder(this)
+                .setTitle("⚙ " + t("settings"))
+                .setItems(opts, (d, w) -> {
+                    if (w == 0) aiPage();
+                    else if (w == 1) statsPage();
+                    else if (w == 2) languageDialog();
+                    else if (w == 3) {
+                        dark = !dark;
+                        prefs().edit().putBoolean("dark", dark).apply();
+                        build();
+                    } else if (w == 4) keyDialog();
+                    else if (w == 5) onboarding();
+                    else aboutPage();
+                }).show();
+    }
+
+
+    // ---------- about page + privacy policy / terms ----------
+    private TextView logoView() {
+        TextView logo = tv("✓", 40, 0xFF333333, true);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable oval = new GradientDrawable();
+        oval.setShape(GradientDrawable.OVAL);
+        oval.setColor(0xFFFFD54F);
+        logo.setBackground(oval);
+        logo.setPadding(84, 28, 84, 28);
+        return logo;
+    }
+
+    private Button pageButton(String text, boolean primary) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(primary ? Color.WHITE : textC());
+        b.setBackground(bg(primary ? BLUE : chipC(), 48));
+        b.setPadding(0, 28, 0, 28);
+        return b;
+    }
+
+    private void aboutPage() {
+        final Dialog dlg = new Dialog(this,
+                android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setPadding(72, 140, 72, 72);
+        page.setBackgroundColor(bgC());
+
+        LinearLayout.LayoutParams logoLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(logoView(), logoLp);
+
+        TextView name = tv("Tasks", 32, textC(), true);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, 40, 0, 12);
+        page.addView(name);
+        TextView version = tv(t("version"), 16, mutedC(), false);
+        version.setGravity(Gravity.CENTER);
+        page.addView(version);
+        TextView author = tv(t("author"), 16, mutedC(), false);
+        author.setGravity(Gravity.CENTER);
+        author.setPadding(0, 12, 0, 0);
+        page.addView(author);
+        TextView intro = tv(t("aboutbody"), 16, textC(), false);
+        intro.setGravity(Gravity.CENTER);
+        intro.setPadding(0, 48, 0, 56);
+        page.addView(intro);
+
+        Button privacyBtn = pageButton(t("privacy"), false);
+        privacyBtn.setOnClickListener(v -> legalPage(true));
+        page.addView(privacyBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+        Button termsBtn = pageButton(t("terms"), false);
+        termsBtn.setOnClickListener(v -> legalPage(false));
+        page.addView(termsBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+        Button closeBtn = pageButton(t("close"), true);
+        closeBtn.setOnClickListener(v -> dlg.dismiss());
+        page.addView(closeBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(page);
+        dlg.setContentView(sv);
+        dlg.show();
+    }
+
+    private void legalPage(boolean privacy) {
+        final Dialog dlg = new Dialog(this,
+                android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(72, 140, 72, 72);
+        page.setBackgroundColor(bgC());
+
+        TextView title = tv(privacy ? t("privacy") : t("terms"), 26, textC(), true);
+        title.setPadding(0, 0, 0, 36);
+        page.addView(title);
+        TextView body = tv(privacy ? t("privacybody") : t("termsbody"), 16, textC(), false);
+        body.setLineSpacing(0, 1.35f);
+        page.addView(body);
+        Button closeBtn = pageButton(t("close"), true);
+        closeBtn.setOnClickListener(v -> dlg.dismiss());
+        page.addView(closeBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 56, 0, 0));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(page);
+        dlg.setContentView(sv);
+        dlg.show();
+    }
+
+    private void languageDialog() {
+        String[] items = new String[6];
+        for (int i = 0; i < 6; i++) {
+            items[i] = (i == lang ? "✓ " : "") + LANG_NAMES[i]
+                    + (i == lang ? t("current") : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(t("setlang"))
+                .setItems(items, (d, w) -> setLanguage(w))
+                .setNegativeButton(t("cancel"), null).show();
+    }
+
+    private void setLanguage(int idx) {
+        lang = idx;
+        prefs().edit().putInt("langIdx", lang).apply();
+        build();
+        if (rootFrame != null) {
+            rootFrame.setAlpha(0f);
+            rootFrame.animate().alpha(1f).setDuration(280).start();
+        }
+    }
+
+    private void statsPage() {
+        long todayStart = startOfToday();
+        int done = 0, dueToday = 0, overdue = 0;
+        for (Task task : tasks) {
+            if (task.done) done++;
+            else if (task.due >= todayStart && task.due < todayStart + 86400000L) dueToday++;
+            else if (task.due > 0 && task.due < todayStart) overdue++;
+        }
+        int pct = tasks.isEmpty() ? 0 : done * 100 / tasks.size();
+        new AlertDialog.Builder(this)
+                .setTitle(t("statstitle"))
+                .setMessage(String.format(t("statsbody"),
+                        tasks.size(), done, pct, dueToday, overdue))
+                .setPositiveButton(t("ok"), null).show();
+    }
+
+    // ---------- onboarding: language -> add -> bottom bar -> done ----------
+    private void onboarding() {
+        final Dialog dlg = new Dialog(this,
+                android.R.style.Theme_Material_Light_NoActionBar);
+        final LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setPadding(72, 120, 72, 72);
+        page.setBackgroundColor(bgC());
+
+        // logo: cream oval + check as ONE shape (oval drawable background + check glyph)
+        TextView logo = tv("✓", 40, 0xFF333333, true);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable oval = new GradientDrawable();
+        oval.setShape(GradientDrawable.OVAL);
+        oval.setColor(0xFFFFD54F);
+        logo.setBackground(oval);
+        logo.setPadding(84, 28, 84, 28);
+        LinearLayout.LayoutParams logoLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(logo, logoLp);
+
+        final TextView icon = tv("🌐", 52, BLUE, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setPadding(0, 40, 0, 8);
+        page.addView(icon);
+        final TextView title = tv("", 26, textC(), true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 24, 0, 20);
+        page.addView(title);
+        final TextView body = tv("", 16, mutedC(), false);
+        body.setGravity(Gravity.CENTER);
+        page.addView(body);
+        final TextView dots = tv("", 16, BLUE, false);
+        dots.setGravity(Gravity.CENTER);
+        dots.setPadding(0, 40, 0, 28);
+        page.addView(dots);
+
+        // language buttons (only visible on page 0)
+        final LinearLayout langBox = new LinearLayout(this);
+        langBox.setOrientation(LinearLayout.VERTICAL);
+        final Button[] langBtns = new Button[6];
+        final int[] step = {0};
+        final String[] icons = {"🌐", "✓", "▦", "✦"};
+        final Button prev = new Button(this);
+        final Button next = new Button(this);
+        // legal buttons + agree hint (only visible on last page)
+        final LinearLayout legalBox = new LinearLayout(this);
+        legalBox.setOrientation(LinearLayout.VERTICAL);
+        final TextView agreeText = tv("", 14, mutedC(), false);
+        agreeText.setGravity(Gravity.CENTER);
+        agreeText.setPadding(0, 8, 0, 24);
+        legalBox.addView(agreeText);
+        final Button obPrivacyBtn = pageButton("", false);
+        obPrivacyBtn.setOnClickListener(v -> legalPage(true));
+        legalBox.addView(obPrivacyBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
+        final Button obTermsBtn = pageButton("", false);
+        obTermsBtn.setOnClickListener(v -> legalPage(false));
+        legalBox.addView(obTermsBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 8));
+
+        final Runnable render = new Runnable() {
+            @Override public void run() {
+                String[] titleKeys = {"ob0t", "ob1t", "ob2t", "ob3t"};
+                String[] bodyKeys = {"ob0b", "ob1b", "ob2b", "ob3b"};
+                icon.setText(icons[step[0]]);
+                title.setText(t(titleKeys[step[0]]));
+                body.setText(t(bodyKeys[step[0]]));
+                StringBuilder d = new StringBuilder();
+                for (int i = 0; i < 4; i++) d.append(i == step[0] ? "● " : "○ ");
+                dots.setText(d.toString().trim());
+                langBox.setVisibility(step[0] == 0 ? View.VISIBLE : View.GONE);
+                legalBox.setVisibility(step[0] == 3 ? View.VISIBLE : View.GONE);
+                agreeText.setText(t("agreehint"));
+                agreeText.setTextColor(mutedC());
+                obPrivacyBtn.setText(t("privacy"));
+                obPrivacyBtn.setTextColor(textC());
+                obPrivacyBtn.setBackground(bg(chipC(), 48));
+                obTermsBtn.setText(t("terms"));
+                obTermsBtn.setTextColor(textC());
+                obTermsBtn.setBackground(bg(chipC(), 48));
+                for (int i = 0; i < 6; i++) {
+                    langBtns[i].setText((i == lang ? "✓ " : "") + LANG_NAMES[i]
+                            + (i == lang ? t("current") : ""));
+                    langBtns[i].setBackground(bg(i == lang ? chipC() : cardC(), 28));
+                    langBtns[i].setTextColor(textC());
+                }
+                prev.setText(t("prev"));
+                prev.setVisibility(step[0] == 0 ? View.INVISIBLE : View.VISIBLE);
+                next.setText(step[0] == 3 ? t("start") : t("next"));
+            }
+        };
+
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setPadding(0, 24, 0, 24);
+            b.setOnClickListener(v -> {
+                lang = idx;
+                prefs().edit().putInt("langIdx", lang).apply();
+                build(); // main UI behind the dialog switches immediately
+                page.animate().alpha(0.25f).setDuration(140)
+                        .withEndAction(() -> {
+                            render.run();
+                            page.animate().alpha(1f).setDuration(220).start();
+                        }).start();
+            });
+            langBtns[i] = b;
+            langBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
+        }
+        page.addView(langBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        page.addView(legalBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+
+        prev.setPadding(0, 24, 0, 24);
+        prev.setOnClickListener(v -> {
+            if (step[0] > 0) { step[0]--; render.run(); }
+        });
+        page.addView(prev, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 16));
+
+        next.setTextColor(Color.WHITE);
+        next.setBackground(bg(BLUE, 48));
+        next.setPadding(0, 30, 0, 30);
+        next.setOnClickListener(v -> {
+            if (step[0] >= 3) {
+                prefs().edit().putBoolean("onboarded", true).apply();
+                dlg.dismiss();
+            } else {
+                step[0]++;
+                render.run();
+            }
+        });
+        page.addView(next, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+
+        render.run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(page);
+        dlg.setContentView(sv);
+        dlg.show();
+    }
+
+    // ---------- AI chat ----------
+    private void keyDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(56, 32, 56, 8);
+        final String[] providers = {"deepseek", "openai", "gemini"};
+        Spinner providerSp = spinner(new String[]{"DeepSeek", "OpenAI", "Gemini"});
+        String savedProvider = prefs().getString("provider", "deepseek");
+        for (int i = 0; i < providers.length; i++) {
+            if (providers[i].equals(savedProvider)) providerSp.setSelection(i);
+        }
+        box.addView(providerSp);
+        EditText keyIn = new EditText(this);
+        keyIn.setHint(t("keyhint"));
+        keyIn.setText(prefs().getString(savedProvider + "key", ""));
+        keyIn.setTextColor(textC());
+        keyIn.setHintTextColor(mutedC());
+        box.addView(keyIn);
+        new AlertDialog.Builder(this)
+                .setTitle(t("keytitle"))
+                .setView(box)
+                .setPositiveButton(t("save"), (d, w) -> {
+                    String provider = providers[providerSp.getSelectedItemPosition()];
+                    prefs().edit()
+                            .putString("provider", provider)
+                            .putString(provider + "key", keyIn.getText().toString().trim())
+                            .apply();
+                    Toast.makeText(this, t("keysaved"), Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(t("cancel"), null).show();
+    }
+
+    private void aiPage() {
+        final Dialog dlg = new Dialog(this,
+                android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(bgC());
+        page.setPadding(40, 120, 40, 40);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = tv("‹", 30, textC(), true);
+        back.setPadding(16, 8, 32, 8);
+        back.setOnClickListener(v -> dlg.dismiss());
+        head.addView(back);
+        TextView title = tv(t("aiask"), 20, textC(), true);
+        head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView keyBtn = tv("⚙ Key", 15, BLUE, true);
+        keyBtn.setPadding(24, 12, 24, 12);
+        keyBtn.setOnClickListener(v -> keyDialog());
+        head.addView(keyBtn);
+        page.addView(head);
+
+        final LinearLayout chat = new LinearLayout(this);
+        chat.setOrientation(LinearLayout.VERTICAL);
+        chat.setPadding(8, 24, 8, 24);
+        final ScrollView chatScroll = new ScrollView(this);
+        chatScroll.addView(chat);
+        page.addView(chatScroll, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText input = new EditText(this);
+        input.setHint(t("aihint"));
+        input.setTextColor(textC());
+        input.setHintTextColor(mutedC());
+        inputRow.addView(input, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button send = new Button(this);
+        send.setText(t("send"));
+        send.setTextColor(Color.WHITE);
+        send.setBackground(bg(BLUE, 40));
+        send.setPadding(48, 24, 48, 24);
+        inputRow.addView(send, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 16, 0, 0, 0));
+        page.addView(inputRow);
+
+        send.setOnClickListener(v -> {
+            String q = input.getText().toString().trim();
+            if (q.isEmpty()) return;
+            input.setText("");
+            addBubble(chat, chatScroll, q, true);
+            String local = localAnswer(q);
+            if (local != null) {
+                addBubble(chat, chatScroll, local, false);
+                return;
+            }
+            final TextView thinking = addBubble(chat, chatScroll, t("thinking"), false);
+            final String question = q;
+            new Thread(() -> {
+                String answer;
+                try {
+                    answer = askAi(question);
+                } catch (Exception e) {
+                    answer = t("aifail");
+                }
+                final String finalAnswer = answer;
+                runOnUiThread(() -> {
+                    thinking.setText(finalAnswer);
+                    chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+                });
+            }).start();
+        });
+
+        dlg.setContentView(page);
+        dlg.show();
+    }
+
+    private TextView addBubble(LinearLayout chat, ScrollView scroll, String text, boolean mine) {
+        TextView bubble = tv(text, 16, mine ? 0xFF333333 : textC(), false);
+        bubble.setBackground(bg(mine ? 0xFFFFD54F : cardC(), 36));
+        bubble.setPadding(36, 24, 36, 24);
+        LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        p.gravity = mine ? Gravity.END : Gravity.START;
+        p.setMargins(mine ? 120 : 0, 0, mine ? 0 : 120, 20);
+        bubble.setLayoutParams(p);
+        chat.addView(bubble);
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        return bubble;
+    }
+
+    /** Offline answers for task questions; returns null to ask the AI service. */
+    private String localAnswer(String q) {
+        String low = q.toLowerCase(Locale.ROOT);
+        long todayStart = startOfToday();
+        if (containsAny(q, "明天", "後天", "后天", "開會", "开会")
+                || low.contains("tomorrow") || low.contains("meeting")) {
+            Task task = parseNatural(q);
+            tasks.add(0, task);
+            save();
+            scheduleReminder(task);
+            build();
+            return String.format(t("created"), task.title)
+                    + (task.due > 0 ? " · " + fmt(task.due) : "");
+        }
+        if (containsAny(q, "今天", "今日") || low.contains("today")) {
+            return listForDay(todayStart);
+        }
+        if (containsAny(q, "逾期", "緊急", "紧急", "重要")
+                || low.contains("overdue") || low.contains("urgent")) {
+            StringBuilder sb = new StringBuilder();
+            for (Task task : tasks) {
+                if (!task.done && (task.pri == 2
+                        || (task.due > 0 && task.due < todayStart))) {
+                    sb.append("• ").append(task.title).append("\n");
+                }
+            }
+            return sb.length() == 0 ? t("empty") : sb.toString().trim();
+        }
+        if (containsAny(q, "安排", "清單", "清单", "任務", "任务")
+                || low.contains("list") || low.contains("plan")) {
+            StringBuilder sb = new StringBuilder();
+            for (Task task : tasks) {
+                if (!task.done) {
+                    sb.append("• ").append(task.title);
+                    if (task.due > 0) sb.append(" · ").append(fmt(task.due));
+                    sb.append("\n");
+                }
+            }
+            return sb.length() == 0 ? t("empty") : sb.toString().trim();
+        }
+        return null;
+    }
+
+    private String listForDay(long dayStart) {
+        StringBuilder sb = new StringBuilder();
+        for (Task task : tasks) {
+            if (!task.done && task.due >= dayStart && task.due < dayStart + 86400000L) {
+                sb.append("• ").append(task.title).append(" · ").append(fmt(task.due)).append("\n");
+            }
+        }
+        return sb.length() == 0 ? t("empty") : sb.toString().trim();
+    }
+
+    private String askAi(String question) throws Exception {
+        String provider = prefs().getString("provider", "deepseek");
+        String key = prefs().getString(provider + "key", "");
+        if (key == null || key.trim().isEmpty()) {
+            // Public API, short prompt only (long prompts / "+" spaces fail there).
+            String prompt = "Answer briefly in the user's language: " + question;
+            String body = "{\"prompt\":" + org.json.JSONObject.quote(prompt) + "}";
+            try {
+                String resp = httpPostJson("https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate", body, "");
+                return new org.json.JSONObject(resp).optString("response", resp);
+            } catch (Exception e1) {
+                String encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20");
+                return httpGet("https://text.pollinations.ai/" + encoded);
+            }
+        }
+        String endpoint;
+        String model;
+        if ("openai".equals(provider)) {
+            endpoint = "https://api.openai.com/v1/chat/completions";
+            model = "gpt-4o-mini";
+        } else if ("gemini".equals(provider)) {
+            endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+            model = "gemini-2.5-flash";
+        } else {
+            endpoint = "https://api.deepseek.com/chat/completions";
+            model = "deepseek-chat";
+        }
+        StringBuilder open = new StringBuilder();
+        for (Task task : tasks) {
+            if (!task.done) open.append(task.title).append("; ");
+        }
+        String system = "You are a helpful assistant inside a todo app. "
+                + "Answer briefly in the user's language. Open tasks: " + open;
+        String body = "{\"model\":\"" + model + "\",\"messages\":["
+                + "{\"role\":\"system\",\"content\":\"" + jsonEsc(system) + "\"},"
+                + "{\"role\":\"user\",\"content\":\"" + jsonEsc(question) + "\"}]}";
+        String resp = httpPostJson(endpoint, body, key.trim());
+        return extractContent(resp);
+    }
+
+    private String jsonEsc(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    private String extractContent(String json) {
+        String marker = "\"content\"";
+        int i = json.indexOf(marker);
+        if (i < 0) return t("aifail");
+        int colon = json.indexOf(':', i + marker.length());
+        int start = json.indexOf('"', colon);
+        if (start < 0) return t("aifail");
+        StringBuilder sb = new StringBuilder();
+        boolean escaped = false;
+        for (int j = start + 1; j < json.length(); j++) {
+            char ch = json.charAt(j);
+            if (escaped) {
+                if (ch == 'u' && j + 4 < json.length()) {
+                    try {
+                        sb.append((char) Integer.parseInt(json.substring(j + 1, j + 5), 16));
+                        j += 4;
+                    } catch (NumberFormatException e) {
+                        sb.append('u');
+                    }
+                }
+                else if (ch == 'n') sb.append('\n');
+                else if (ch == 't') sb.append('\t');
+                else sb.append(ch);
+                escaped = false;
+            } else if (ch == '\\') {
+                escaped = true;
+            } else if (ch == '"') {
+                break;
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.length() == 0 ? t("aifail") : sb.toString();
+    }
+
+    private String httpGet(String url) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(30000);
+        return readAll(conn);
+    }
+
+    private String httpPostJson(String url, String body, String key) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(30000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Authorization", "Bearer " + key);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(body.getBytes(StandardCharsets.UTF_8));
+        }
+        return readAll(conn);
+    }
+
+    private String readAll(HttpURLConnection conn) throws Exception {
+        int code = conn.getResponseCode();
+        java.io.InputStream in = code >= 200 && code < 300
+                ? conn.getInputStream() : conn.getErrorStream();
+        if (in == null) throw new java.io.IOException("HTTP " + code);
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line).append('\n');
+        }
+        if (code < 200 || code >= 300) throw new java.io.IOException("HTTP " + code);
+        return sb.toString().trim();
+    }
+}
