@@ -1,0 +1,1 @@
+v2.0.0 official release: Cantonese added, 7 languages with flags, Simplified Chinese first and default. Six theme styles, home date/weekday/time. Fixed content sitting too close to the top.

@@ -1,0 +1,1 @@
+Home add form removed: floating + button opens the add dialog, tasks shown first. Smaller clock. All dialogs unified in rounded themed UI with a custom date/time picker. Fixed white edit dialog and unreadable calendar text in dark theme. Removed local natural-language date parsing; AI Ask kept.

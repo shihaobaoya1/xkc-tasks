@@ -4,10 +4,10 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v2.0.0 正式版（2026-12-18）**
-預覽時代落幕，新時代崛起。正式版正式發布。
+**最新版本：v2.1.0（2026-12-19）**
+主頁任務優先、右下角 + 新增、所有彈窗統一圓角主題 UI。
 
-Latest: v2.0.0 official release.
+Latest: v2.1.0.
 
 ## 下載 / Download
 
@@ -21,7 +21,6 @@ Latest: v2.0.0 official release.
 - 分類（個人／工作／購物／學習／其他）、優先級、到期日期與提醒通知
 - 篩選（全部／今天／已逾期／各分類／已完成）、搜尋、統計
 - 重複任務（每天／每週／每月），完成時自動產生下一件
-- 自然語言快速新增：「明天9點開會」「買牛奶」「每天讀英文」「緊急交報告」
 - 加入系統日曆並提前 10 分鐘提醒
 - AI 提問聊天頁：支援 DeepSeek／OpenAI／Gemini（Key 只存手機本地）；未填 Key 時使用公共 AI API
 - 七大語言加國旗：简体中文🇨🇳（第一列，首次預設簡體）、繁體中文🇹🇼、粵語🇭🇰、English🇬🇧、日本語🇯🇵、한국어🇰🇷、Español🇪🇸
@@ -65,4 +64,4 @@ MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE
 
 ## 版本 / Version
 
-v2.0.0 正式版（2026-12-18）
+v2.1.0（2026-12-19）
