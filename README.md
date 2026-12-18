@@ -4,10 +4,10 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v1.1.4 (build) 終極預覽版（2026-12-18）**
-預覽版到此結束，之後將正式發布正式版本，正式版會有更大的更新。
+**最新版本：v2.0.0 正式版（2026-12-18）**
+預覽時代落幕，新時代崛起。正式版正式發布。
 
-Latest: v1.1.4 (build) final preview. The preview series ends here; a bigger official release is coming next.
+Latest: v2.0.0 official release.
 
 ## 下載 / Download
 
@@ -16,6 +16,7 @@ Latest: v1.1.4 (build) final preview. The preview series ends here; a bigger off
 
 ## 功能 / Features
 
+- 首頁大字時鐘：年月日星期幾，時分秒即時跳動
 - 離線待辦：新增、勾選完成、刪除確認、點任務編輯、子任務
 - 分類（個人／工作／購物／學習／其他）、優先級、到期日期與提醒通知
 - 篩選（全部／今天／已逾期／各分類／已完成）、搜尋、統計
@@ -23,11 +24,13 @@ Latest: v1.1.4 (build) final preview. The preview series ends here; a bigger off
 - 自然語言快速新增：「明天9點開會」「買牛奶」「每天讀英文」「緊急交報告」
 - 加入系統日曆並提前 10 分鐘提醒
 - AI 提問聊天頁：支援 DeepSeek／OpenAI／Gemini（Key 只存手機本地）；未填 Key 時使用公共 AI API
-- 六大語言：繁體中文、简体中文、English、日本語、한국어、Español
+- 七大語言加國旗：简体中文🇨🇳（第一列，首次預設簡體）、繁體中文🇹🇼、粵語🇭🇰、English🇬🇧、日本語🇯🇵、한국어🇰🇷、Español🇪🇸
+- 六種主題風格可切換：奶油黃、藍色、綠色、紫色、粉色、青色
 - morphicons 線條圖標：所有選項都有圖標，中等大小，底部菜單切換帶彈簧變形動畫
-- 設定改為底部菜單分頁，直接切換顯示，頂部奶油橢圓勾勾揮動
-- App 內檢查更新與更新日誌：有新版顯示更新內容，下載有進度條
-- 開屏教學、深色模式、關於頁面（版本、作者、更新日誌、隱私權政策、用戶協議）
+- 分類／優先級／重複選擇改圓角主題彈窗，每行帶圖標，選中打勾
+- 設定底部菜單分頁，App 內檢查更新與更新日誌
+- 開屏教學、深色模式、關於頁面（版本、作者、更新日誌、隱私權政策、用戶協議、聯絡作者官方圖標）
+- 最低支援 Android 7.0（API 24）
 
 ## 聯絡作者 / Contact
 
@@ -61,4 +64,4 @@ MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE
 
 ## 版本 / Version
 
-v1.1.4 (build) 終極預覽版（2026-12-18）
+v2.0.0 正式版（2026-12-18）
