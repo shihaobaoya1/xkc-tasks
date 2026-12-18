@@ -4,6 +4,16 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
+**最新版本：v1.1.4 (build) 終極預覽版（2026-12-18）**
+預覽版到此結束，之後將正式發布正式版本，正式版會有更大的更新。
+
+Latest: v1.1.4 (build) final preview. The preview series ends here; a bigger official release is coming next.
+
+## 下載 / Download
+
+- GitHub Releases：https://github.com/shihaobaoya1/xkc-tasks/releases
+- F-Droid：上架申請審核中（RFP #5042），通過後可在 F-Droid 商店自動更新。
+
 ## 功能 / Features
 
 - 離線待辦：新增、勾選完成、刪除確認、點任務編輯、子任務
@@ -14,7 +24,16 @@ A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 - 加入系統日曆並提前 10 分鐘提醒
 - AI 提問聊天頁：支援 DeepSeek／OpenAI／Gemini（Key 只存手機本地）；未填 Key 時使用公共 AI API
 - 六大語言：繁體中文、简体中文、English、日本語、한국어、Español
-- 開屏教學、深色模式、關於頁面（版本、作者、隱私權政策、用戶協議）
+- morphicons 線條圖標：所有選項都有圖標，中等大小，底部菜單切換帶彈簧變形動畫
+- 設定改為底部菜單分頁，直接切換顯示，頂部奶油橢圓勾勾揮動
+- App 內檢查更新與更新日誌：有新版顯示更新內容，下載有進度條
+- 開屏教學、深色模式、關於頁面（版本、作者、更新日誌、隱私權政策、用戶協議）
+
+## 聯絡作者 / Contact
+
+- X：https://x.com/shihaobaoya
+- Discord 服務器：https://discord.gg/HXvrd55UXW
+- Telegram 交流群：https://t.me/kechen_chat_home
 
 ## 隱私 / Privacy
 
@@ -42,4 +61,4 @@ MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE
 
 ## 版本 / Version
 
-v1.1.3（2026-12-18）
+v1.1.4 (build) 終極預覽版（2026-12-18）
