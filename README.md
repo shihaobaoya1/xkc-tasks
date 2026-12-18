@@ -42,4 +42,4 @@ MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE
 
 ## 版本 / Version
 
-v1.0.0（2026-12-17）
+v1.1.3（2026-12-18）
