@@ -1,5 +1,7 @@
 package online.xkcblog.app;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.AlertDialog;
@@ -19,9 +21,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.CalendarContract;
+import android.provider.Settings;
+
+import androidx.core.content.FileProvider;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
@@ -31,6 +37,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -38,6 +45,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -87,6 +96,8 @@ public class MainActivity extends Activity {
     private LinearLayout listBox;
     private TextView statsLine;
     private FrameLayout rootFrame;
+    private File pendingUpdateApk; // downloaded APK waiting for install permission
+    private ObjectAnimator[] settingsAnims; // waving-logo animators, cancelled on rebuild
 
     private static final String[] LANG_NAMES =
             {"繁體中文", "简体中文", "English", "日本語", "한국어", "Español"};
@@ -160,13 +171,20 @@ public class MainActivity extends Activity {
         put("tutorial", "重新看新手教學", "重新看新手教学", "Replay tutorial",
                 "チュートリアルを再表示", "튜토리얼 다시 보기", "Ver tutorial");
         put("about", "關於 Tasks", "关于 Tasks", "About Tasks", "Tasks について", "Tasks 정보", "Acerca de Tasks");
+        put("settingsub", "AI、統計、語言、深色模式都在這裡", "AI、统计、语言、深色模式都在这里",
+                "AI, statistics, language and dark mode live here",
+                "AI・統計・言語・ダークモードはこちら",
+                "AI, 통계, 언어, 다크 모드가 여기에 있어요",
+                "IA, estadísticas, idioma y modo oscuro están aquí");
+        put("darkon", "已開啟", "已开启", "On", "オン", "켜짐", "Activado");
+        put("darkoff", "已關閉", "已关闭", "Off", "オフ", "꺼짐", "Desactivado");
         put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒與 AI 提問",
                 "开源离线待办 App\n数据存手机本地\n支持日历提醒与 AI 提问",
                 "Open-source offline todo app.\nData stays on your phone.\nCalendar reminders and AI chat included.",
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v1.0.0", "版本 v1.0.0", "Version v1.0.0", "バージョン v1.0.0", "버전 v1.0.0", "Versión v1.0.0");
+        put("version", "版本 v1.1.1", "版本 v1.1.1", "Version v1.1.1", "バージョン v1.1.1", "버전 v1.1.1", "Versión v1.1.1");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
                 "作者：XIAO KE CHEN", "제작자: XIAO KE CHEN", "Autor: XIAO KE CHEN");
         put("privacy", "隱私權政策", "隐私政策", "Privacy Policy", "プライバシーポリシー", "개인정보 처리방침", "Política de privacidad");
@@ -261,6 +279,49 @@ public class MainActivity extends Activity {
                 "タスクを作成：%s", "작업 생성: %s", "Tarea creada: %s");
         put("none", "沒有", "没有", "None", "なし", "없음", "Ninguna");
         put("duelabel", "到期", "到期", "Due", "期限", "마감", "Vence");
+        put("updateopt", "⬆ 檢查更新", "⬆ 检查更新", "⬆ Check for updates",
+                "⬆ 更新を確認", "⬆ 업데이트 확인", "⬆ Buscar actualizaciones");
+        put("checking", "正在檢查更新…", "正在检查更新…", "Checking for updates…",
+                "更新を確認中…", "업데이트 확인 중…", "Buscando actualizaciones…");
+        put("uptodate", "已是最新版本（%s）", "已是最新版本（%s）",
+                "You are up to date (%s)", "最新バージョンです（%s）",
+                "최신 버전입니다 (%s)", "Ya tienes la última versión (%s)");
+        put("updateavail", "有新版本 %s", "有新版本 %s", "Update available: %s",
+                "新しいバージョン %s", "새 버전 %s", "Nueva versión %s");
+        put("updatebody", "目前版本 %s，可更新到 %s。下載後會跳出系統安裝畫面，請點安裝。",
+                "目前版本 %s，可更新到 %s。下载后会跳出系统安装画面，请点安装。",
+                "Current version %s, update to %s. After downloading, the system installer will open; tap Install.",
+                "現在 %s、%s に更新できます。ダウンロード後、システムのインストーラーが開きます。",
+                "현재 %s, %s로 업데이트할 수 있습니다. 다운로드 후 시스템 설치 화면이 열립니다.",
+                "Versión actual %s, actualiza a %s. Tras descargar se abrirá el instalador del sistema.");
+        put("downloadinstall", "下載並安裝", "下载并安装", "Download & install",
+                "ダウンロードしてインストール", "다운로드 및 설치", "Descargar e instalar");
+        put("downloading", "正在下載更新…", "正在下载更新…", "Downloading update…",
+                "更新をダウンロード中…", "업데이트 다운로드 중…", "Descargando actualización…");
+        put("updatefail", "檢查更新失敗，請檢查網路後再試。", "检查更新失败，请检查网络后再试。",
+                "Update check failed. Check your connection and try again.",
+                "更新の確認に失敗しました。接続を確認してください。",
+                "업데이트 확인에 실패했습니다. 연결을 확인하세요.",
+                "No se pudo buscar actualizaciones. Revisa tu conexión.");
+        put("noapk", "最新版本沒有可下載的 APK。", "最新版本没有可下载的 APK。",
+                "The latest release has no APK to download.",
+                "最新リリースにAPKがありません。",
+                "최신 릴리스에 APK가 없습니다.",
+                "La última versión no tiene APK para descargar.");
+        put("changelog", "更新日誌", "更新日志", "What's new", "更新履歴", "업데이트 기록", "Novedades");
+        put("changelogbody",
+                "v1.1.1\n• 設定改為底部菜單分頁，直接切換顯示\n• 揮動的 SVG 圖示動畫\n• 新增檢查更新，可在 App 內下載安裝新版\n• 修復關於／教學頁下方大空白\n• 關於頁新增更新日誌，更新時顯示發布說明\n\nv1.0.0\n• 首版發布：離線任務、分類、優先級、子任務、重複任務、搜尋、統計\n• 六大語言、深色模式\n• 加入系統日曆並提醒\n• AI 提問（自備 API Key）",
+                "v1.1.1\n• 设置改为底部菜单分页，直接切换显示\n• 挥动的 SVG 图标动画\n• 新增检查更新，可在 App 内下载安装新版\n• 修复关于／教程页下方大空白\n• 关于页新增更新日志，更新时显示发布说明\n\nv1.0.0\n• 首版发布：离线任务、分类、优先级、子任务、重复任务、搜索、统计\n• 六大语言、深色模式\n• 加入系统日历并提醒\n• AI 提问（自备 API Key）",
+                "v1.1.1\n• Settings is now a bottom-menu tab\n• Waving SVG icon animation\n• In-app update check, download and install\n• Fixed large blank area on About / tutorial pages\n• Changelog on About page; release notes shown when updating\n\nv1.0.0\n• First release: offline tasks, categories, priorities, subtasks, repeating tasks, search, statistics\n• Six languages, dark mode\n• Add to system calendar with reminders\n• AI Ask (bring your own API key)",
+                "v1.1.1\n• 設定が下部メニューのタブになりました\n• 揺れるSVGアイコンアニメーション\n• アプリ内アップデート確認・ダウンロード・インストール\n• About／チュートリアルの大きな空白を修正\n• Aboutに更新履歴、更新時にリリースノート表示\n\nv1.0.0\n• 初版：オフラインタスク、分類、優先度、サブタスク、繰り返し、検索、統計\n• 6言語、ダークモード\n• システムカレンダー追加とリマインダー\n• AI質問（自分のAPIキー）",
+                "v1.1.1\n• 설정이 하단 메뉴 탭으로 변경\n• 흔들리는 SVG 아이콘 애니메이션\n• 앱 내 업데이트 확인·다운로드·설치\n• 정보/튜토리얼 페이지 큰 빈 공간 수정\n• 정보 페이지에 업데이트 기록, 업데이트 시 릴리스 노트 표시\n\nv1.0.0\n• 첫 출시: 오프라인 작업, 분류, 우선순위, 하위 작업, 반복, 검색, 통계\n• 6개 언어, 다크 모드\n• 시스템 캘린더 추가 및 알림\n• AI 질문(개인 API 키)",
+                "v1.1.1\n• Ajustes ahora es una pestaña del menú inferior\n• Animación SVG que se balancea\n• Buscar, descargar e instalar actualizaciones en la app\n• Corregido el gran espacio en blanco en Acerca de / tutorial\n• Novedades en Acerca de; notas de la versión al actualizar\n\nv1.0.0\n• Primera versión: tareas sin conexión, categorías, prioridades, subtareas, repetición, búsqueda, estadísticas\n• Seis idiomas, modo oscuro\n• Añadir al calendario del sistema con recordatorios\n• Preguntar a la IA (tu propia clave API)");
+        put("installperm", "需要允許 Tasks 安裝應用程式，才能安裝更新。點「好」前往設定開啟，開啟後回來會自動繼續安裝。",
+                "需要允许 Tasks 安装应用程序，才能安装更新。点「好」前往设置开启，开启后回来会自动继续安装。",
+                "Tasks needs permission to install apps to apply the update. Tap OK to open Settings; installation continues when you return.",
+                "更新にはアプリのインストール許可が必要です。「OK」で設定を開き、戻るとインストールが続きます。",
+                "업데이트하려면 앱 설치 권한이 필요합니다. 확인을 눌러 설정에서 허용하면 돌아올 때 설치가 계속됩니다.",
+                "Tasks necesita permiso para instalar aplicaciones. Toca Vale para abrir Ajustes; al volver continuará la instalación.");
     }
     private String t(String key) {
         String[] v = STR.get(key);
@@ -323,8 +384,25 @@ public class MainActivity extends Activity {
         if (!prefs().getBoolean("onboarded", false)) onboarding();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Back from the "install unknown apps" settings screen: continue installing.
+        if (pendingUpdateApk != null && pendingUpdateApk.exists()
+                && (Build.VERSION.SDK_INT < 26
+                || getPackageManager().canRequestPackageInstalls())) {
+            File apk = pendingUpdateApk;
+            pendingUpdateApk = null;
+            installApk(apk);
+        }
+    }
+
     // ---------- main UI (Google Tasks style) ----------
     private void build() {
+        if (settingsAnims != null) {
+            for (ObjectAnimator a : settingsAnims) a.cancel();
+            settingsAnims = null;
+        }
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(bgC());
 
@@ -335,6 +413,14 @@ public class MainActivity extends Activity {
         scroll.addView(root);
         rootFrame.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (selectedTab == 1) {
+            root.setPadding(48, 110, 48, 260);
+            addSettingsContent(root);
+            addBottomNav();
+            setContentView(rootFrame);
+            return;
+        }
 
         // header
         LinearLayout head = new LinearLayout(this);
@@ -486,6 +572,13 @@ public class MainActivity extends Activity {
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
 
+        addBottomNav();
+
+        setContentView(rootFrame);
+        refreshList();
+    }
+
+    private void addBottomNav() {
         // bottom glass pill bar: tasks / calendar / settings, evenly spread, centered
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
@@ -512,7 +605,7 @@ public class MainActivity extends Activity {
             cell.setOnClickListener(v -> {
                 selectedTab = idx;
                 if (idx == 0) { filter = "all"; build(); }
-                else { build(); settingsPage(); }
+                else build();
             });
             nav.addView(cell, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
@@ -522,8 +615,6 @@ public class MainActivity extends Activity {
         navLp.setMargins(36, 0, 36, 48);
         rootFrame.addView(nav, navLp);
 
-        setContentView(rootFrame);
-        refreshList();
     }
 
     private Spinner spinner(String[] items) {
@@ -922,26 +1013,241 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- settings (AI / stats / language / dark / key / tutorial / about) ----------
-    private void settingsPage() {
-        String[] opts = {t("aiask"), t("stats"), t("langopt"), t("darkopt"),
-                t("keyopt"), t("tutorial"), t("about")};
-        new AlertDialog.Builder(this)
-                .setTitle("⚙ " + t("settings"))
-                .setItems(opts, (d, w) -> {
-                    if (w == 0) aiPage();
-                    else if (w == 1) statsPage();
-                    else if (w == 2) languageDialog();
-                    else if (w == 3) {
-                        dark = !dark;
-                        prefs().edit().putBoolean("dark", dark).apply();
-                        build();
-                    } else if (w == 4) keyDialog();
-                    else if (w == 5) onboarding();
-                    else aboutPage();
-                }).show();
+    // ---------- settings tab: shown in the main screen via the bottom menu ----------
+    // (AI / stats / language / dark / key / tutorial / update / about)
+    private void addSettingsContent(LinearLayout page) {
+        // header: title only (bottom menu switches back to tasks)
+        page.addView(tv("⚙ " + t("settings"), 26, textC(), true));
+
+        // waving vector logo (SVG converted to VectorDrawable) + sparkles.
+        // Rotation swings around the bottom centre, like a waving hand.
+        FrameLayout waveBox = new FrameLayout(this);
+        final ImageView wave = new ImageView(this);
+        wave.setImageResource(R.drawable.ic_tasks_check);
+        wave.setContentDescription("Tasks");
+        FrameLayout.LayoutParams waveLp = new FrameLayout.LayoutParams(320, 320);
+        waveLp.gravity = Gravity.CENTER;
+        waveBox.addView(wave, waveLp);
+        final ImageView sparkleL = new ImageView(this);
+        sparkleL.setImageResource(R.drawable.ic_sparkle);
+        FrameLayout.LayoutParams spLpL = new FrameLayout.LayoutParams(84, 84);
+        spLpL.gravity = Gravity.CENTER;
+        spLpL.setMargins(0, 0, 360, 190);
+        waveBox.addView(sparkleL, spLpL);
+        final ImageView sparkleR = new ImageView(this);
+        sparkleR.setImageResource(R.drawable.ic_sparkle);
+        FrameLayout.LayoutParams spLpR = new FrameLayout.LayoutParams(64, 64);
+        spLpR.gravity = Gravity.CENTER;
+        spLpR.setMargins(360, 0, 0, 150);
+        waveBox.addView(sparkleR, spLpR);
+        page.addView(waveBox, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT, 360, 0),
+                0, 24, 0, 0));
+
+        final ObjectAnimator waveAnim = ObjectAnimator.ofFloat(wave, "rotation", -14f, 14f);
+        waveAnim.setDuration(650);
+        waveAnim.setRepeatCount(ValueAnimator.INFINITE);
+        waveAnim.setRepeatMode(ValueAnimator.REVERSE);
+        waveAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+        final ObjectAnimator sparkleAnimL = ObjectAnimator.ofFloat(sparkleL, "rotation", 0f, 90f);
+        sparkleAnimL.setDuration(1400);
+        sparkleAnimL.setRepeatCount(ValueAnimator.INFINITE);
+        sparkleAnimL.setRepeatMode(ValueAnimator.REVERSE);
+        sparkleAnimL.setInterpolator(new AccelerateDecelerateInterpolator());
+        final ObjectAnimator sparkleAnimR = ObjectAnimator.ofFloat(sparkleR, "alpha", 0.35f, 1f);
+        sparkleAnimR.setDuration(900);
+        sparkleAnimR.setRepeatCount(ValueAnimator.INFINITE);
+        sparkleAnimR.setRepeatMode(ValueAnimator.REVERSE);
+        sparkleAnimR.setInterpolator(new AccelerateDecelerateInterpolator());
+        wave.post(() -> {
+            wave.setPivotX(wave.getWidth() / 2f);
+            wave.setPivotY(wave.getHeight() * 0.88f);
+            waveAnim.start();
+            sparkleAnimL.start();
+            sparkleAnimR.start();
+        });
+        settingsAnims = new ObjectAnimator[]{waveAnim, sparkleAnimL, sparkleAnimR};
+
+        TextView sub = tv(t("settingsub"), 15, mutedC(), false);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(24, 8, 24, 36);
+        page.addView(sub);
+
+        // one card holding every settings row
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(bg(cardC(), 32));
+        card.setPadding(12, 12, 12, 12);
+        page.addView(card, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+
+        settingRow(card, t("aiask"), "", v -> aiPage());
+        settingRow(card, t("stats"), "", v -> statsPage());
+        settingRow(card, t("langopt"), LANG_NAMES[lang], v -> languageDialog());
+        settingRow(card, t("darkopt"), (dark ? "🌙 " : "☀ ")
+                + t(dark ? "darkon" : "darkoff"), v -> {
+            dark = !dark;
+            prefs().edit().putBoolean("dark", dark).apply();
+            build();
+        });
+        settingRow(card, t("keyopt"), "", v -> keyDialog());
+        settingRow(card, t("tutorial"), "", v -> onboarding());
+        settingRow(card, t("updateopt"), currentVersionName(), v -> checkForUpdate());
+        settingRow(card, t("about"), t("version"), v -> aboutPage());
+
+        page.setAlpha(0f);
+        page.animate().alpha(1f).setDuration(240).start();
     }
 
+    /** One tappable settings row: label on the left, detail + chevron on the right. */
+    private void settingRow(LinearLayout parent, String label, String detail,
+                            View.OnClickListener action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(36, 34, 28, 34);
+        row.setBackground(bg(chipC(), 28));
+        row.setOnClickListener(action);
+        row.addView(tv(label, 17, textC(), false),
+                lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (detail != null && !detail.isEmpty()) {
+            TextView d = tv(detail, 15, mutedC(), false);
+            d.setPadding(16, 0, 8, 0);
+            row.addView(d);
+        }
+        row.addView(tv("›", 24, mutedC(), true));
+        parent.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
+    }
+
+
+
+    // ---------- in-app update: GitHub Releases -> download APK -> system installer ----------
+    private String currentVersionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null ? "1.0.0" : v;
+        } catch (Exception e) {
+            return "1.0.0";
+        }
+    }
+
+    /** Compare dotted versions numerically; "v1.1.1" equals "1.0". */
+    private int compareVersions(String a, String b) {
+        String[] pa = a.replaceFirst("^[vV]", "").split("[^0-9]+");
+        String[] pb = b.replaceFirst("^[vV]", "").split("[^0-9]+");
+        int n = Math.max(pa.length, pb.length);
+        for (int i = 0; i < n; i++) {
+            int va = i < pa.length && !pa[i].isEmpty() ? Integer.parseInt(pa[i]) : 0;
+            int vb = i < pb.length && !pb[i].isEmpty() ? Integer.parseInt(pb[i]) : 0;
+            if (va != vb) return va < vb ? -1 : 1;
+        }
+        return 0;
+    }
+
+    private void checkForUpdate() {
+        Toast.makeText(this, t("checking"), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(
+                        "https://api.github.com/repos/shihaobaoya1/xkc-tasks/releases/latest")
+                        .openConnection();
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "Tasks-Android");
+                org.json.JSONObject rel = new org.json.JSONObject(readAll(conn));
+                final String tag = rel.optString("tag_name", "");
+                String apkUrl = "";
+                org.json.JSONArray assets = rel.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        org.json.JSONObject asset = assets.optJSONObject(i);
+                        if (asset != null && asset.optString("name", "")
+                                .toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                            apkUrl = asset.optString("browser_download_url", "");
+                            break;
+                        }
+                    }
+                }
+                final String url = apkUrl;
+                final String notes = rel.optString("body", "").trim();
+                final String current = currentVersionName();
+                runOnUiThread(() -> {
+                    if (tag.isEmpty()) {
+                        Toast.makeText(this, t("updatefail"), Toast.LENGTH_LONG).show();
+                    } else if (compareVersions(tag, current) <= 0) {
+                        Toast.makeText(this, String.format(t("uptodate"), current),
+                                Toast.LENGTH_LONG).show();
+                    } else if (url.isEmpty()) {
+                        Toast.makeText(this, t("noapk"), Toast.LENGTH_LONG).show();
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle(String.format(t("updateavail"), tag))
+                                .setMessage(String.format(t("updatebody"), current, tag)
+                                        + (notes.isEmpty() ? "" : "\n\n" + t("changelog") + "\n" + notes))
+                                .setPositiveButton(t("downloadinstall"),
+                                        (d, w) -> downloadUpdate(url, tag))
+                                .setNegativeButton(t("cancel"), null)
+                                .show();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, t("updatefail"),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void downloadUpdate(final String url, final String tag) {
+        Toast.makeText(this, t("downloading"), Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            try {
+                File dir = new File(getCacheDir(), "updates");
+                if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("mkdir");
+                final File apk = new File(dir,
+                        "tasks-" + tag.replaceAll("[^A-Za-z0-9._-]", "") + ".apk");
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(60000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Tasks-Android");
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) throw new java.io.IOException("HTTP " + code);
+                try (java.io.InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(apk)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                runOnUiThread(() -> installApk(apk));
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, t("updatefail"),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void installApk(File apk) {
+        if (Build.VERSION.SDK_INT >= 26
+                && !getPackageManager().canRequestPackageInstalls()) {
+            pendingUpdateApk = apk;
+            new AlertDialog.Builder(this)
+                    .setMessage(t("installperm"))
+                    .setPositiveButton(t("ok"), (d, w) -> startActivity(new Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton(t("cancel"), (d, w) -> pendingUpdateApk = null)
+                    .show();
+            return;
+        }
+        Uri uri = FileProvider.getUriForFile(this,
+                getPackageName() + ".fileprovider", apk);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+    }
 
     // ---------- about page + privacy policy / terms ----------
     private TextView logoView() {
@@ -994,6 +1300,10 @@ public class MainActivity extends Activity {
         intro.setPadding(0, 48, 0, 56);
         page.addView(intro);
 
+        Button changelogBtn = pageButton(t("changelog"), false);
+        changelogBtn.setOnClickListener(v -> changelogPage());
+        page.addView(changelogBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
         Button privacyBtn = pageButton(t("privacy"), false);
         privacyBtn.setOnClickListener(v -> legalPage(true));
         page.addView(privacyBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1008,9 +1318,50 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
 
         ScrollView sv = new ScrollView(this);
-        sv.addView(page);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(bgC());
+        sv.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
         dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(bgC()));
+        }
+    }
+
+    private void changelogPage() {
+        final Dialog dlg = new Dialog(this,
+                android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(72, 140, 72, 72);
+        page.setBackgroundColor(bgC());
+        TextView title = tv(t("changelog"), 26, textC(), true);
+        title.setPadding(0, 0, 0, 36);
+        page.addView(title);
+        TextView body = tv(t("changelogbody"), 16, textC(), false);
+        body.setLineSpacing(0, 1.35f);
+        page.addView(body);
+        Button closeBtn = pageButton(t("close"), true);
+        closeBtn.setOnClickListener(v -> dlg.dismiss());
+        page.addView(closeBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 56, 0, 0));
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(bgC());
+        sv.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dlg.setContentView(sv);
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(bgC()));
+        }
     }
 
     private void legalPage(boolean privacy) {
@@ -1033,9 +1384,18 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 56, 0, 0));
 
         ScrollView sv = new ScrollView(this);
-        sv.addView(page);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(bgC());
+        sv.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
         dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(bgC()));
+        }
     }
 
     private void languageDialog() {
@@ -1218,9 +1578,18 @@ public class MainActivity extends Activity {
 
         render.run();
         ScrollView sv = new ScrollView(this);
-        sv.addView(page);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(bgC());
+        sv.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
         dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(bgC()));
+        }
     }
 
     // ---------- AI chat ----------
