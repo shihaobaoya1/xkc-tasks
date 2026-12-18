@@ -33,7 +33,7 @@ import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CalendarView;
 import android.widget.CheckBox;
@@ -43,7 +43,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ProgressBar;
@@ -93,7 +92,8 @@ public class MainActivity extends Activity {
     private final ArrayList<Task> tasks = new ArrayList<>();
     private boolean dark = false;
     private int selectedTab = 0;
-    private int lang = 0; // 0 zh-TW 1 zh-CN 2 en 3 ja 4 ko 5 es
+    private int lang = 1; // 0 zh-TW 1 zh-CN (first-use default) 2 yue-HK 3 en 4 ja 5 ko 6 es
+    private int themeIdx = 1; // theme style, see THEME_ACCENTS
     private String filter = "all"; // all today overdue done cat0..cat4
     private String query = "";
     private long pickedDue = 0;
@@ -104,9 +104,21 @@ public class MainActivity extends Activity {
     private ObjectAnimator[] settingsAnims; // waving-logo animators, cancelled on rebuild
 
     private static final String[] LANG_NAMES =
-            {"繁體中文", "简体中文", "English", "日本語", "한국어", "Español"};
+            {"繁體中文", "简体中文", "粵語", "English", "日本語", "한국어", "Español"};
+    private static final String[] LANG_FLAGS =
+            {"🇹🇼", "🇨🇳", "🇭🇰", "🇬🇧", "🇯🇵", "🇰🇷", "🇪🇸"};
+    private static final Locale[] LANG_LOCALES = {
+            Locale.TAIWAN, Locale.SIMPLIFIED_CHINESE, new Locale("yue", "HK"),
+            Locale.UK, Locale.JAPAN, Locale.KOREA, new Locale("es", "ES")};
+    // Display order in language lists: Simplified Chinese first, then
+    // Traditional, Cantonese, English, Japanese, Korean, Spanish.
+    // Internal indices (and saved langIdx) are unchanged, so existing
+    // users keep their chosen language.
+    private static final int[] LANG_ORDER = {1, 0, 2, 3, 4, 5, 6};
 
-    // ---------- i18n: every visible string, 6 languages ----------
+    // ---------- i18n: every visible string, 7 languages ----------
+    // STR arrays are {zh-TW, zh-CN, en, ja, ko, es}; Cantonese (index 2)
+    // lives in the YUE map below and t() routes to it.
     private static final Map<String, String[]> STR = new HashMap<>();
     private static void put(String k, String tw, String cn, String en, String ja, String ko, String es) {
         STR.put(k, new String[]{tw, cn, en, ja, ko, es});
@@ -136,6 +148,8 @@ public class MainActivity extends Activity {
         put("pri0", "低", "低", "Low", "低", "낮음", "Baja");
         put("pri1", "中", "中", "Medium", "中", "보통", "Media");
         put("pri2", "高", "高", "High", "高", "높음", "Alta");
+        put("category", "分類", "分类", "Category", "カテゴリ", "분류", "Categoría");
+        put("repeat", "重複", "重复", "Repeat", "繰り返し", "반복", "Repetir");
         put("priority", "優先級", "优先级", "Priority", "優先度", "우선순위", "Prioridad");
         put("rep0", "不重複", "不重复", "No repeat", "繰り返しなし", "반복 없음", "Sin repetir");
         put("rep1", "每天", "每天", "Daily", "毎日", "매일", "Diario");
@@ -167,16 +181,16 @@ public class MainActivity extends Activity {
                 "カレンダー追加に失敗", "캘린더 추가 실패", "Error al añadir al calendario");
         put("aiask", "AI 提問", "AI 提问", "AI Ask", "AI 質問", "AI 질문", "Preguntar a la IA");
         put("stats", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
-        put("langopt", "語言 Language（六大語言）", "语言 Language（六大语言）",
-                "Language (6 languages)", "言語 Language", "언어 Language", "Idioma Language");
+        put("langopt", "語言 Language", "语言 Language",
+                "Language", "言語 Language", "언어 Language", "Idioma Language");
         put("darkopt", "深色模式切換", "深色模式切换", "Dark mode", "ダークモード", "다크 모드", "Modo oscuro");
         put("keyopt", "AI API Key 設定", "AI API Key 设置", "AI API Key settings",
                 "AI API Key 設定", "AI API Key 설정", "Ajustes de API Key");
         put("tutorial", "重新看新手教學", "重新看新手教学", "Replay tutorial",
                 "チュートリアルを再表示", "튜토리얼 다시 보기", "Ver tutorial");
         put("about", "關於 Tasks", "关于 Tasks", "About Tasks", "Tasks について", "Tasks 정보", "Acerca de Tasks");
-        put("settingsub", "AI、統計、語言、深色模式都在這裡", "AI、统计、语言、深色模式都在这里",
-                "AI, statistics, language and dark mode live here",
+        put("settingsub", "AI、統計、語言、主題風格、深色模式都在這裡", "AI、统计、语言、主题风格、深色模式都在这里",
+                "AI, statistics, language, theme and dark mode live here",
                 "AI・統計・言語・ダークモードはこちら",
                 "AI, 통계, 언어, 다크 모드가 여기에 있어요",
                 "IA, estadísticas, idioma y modo oscuro están aquí");
@@ -188,7 +202,7 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v1.1.4 (build)", "版本 v1.1.4 (build)", "Version v1.1.4 (build)", "バージョン v1.1.4 (build)", "버전 v1.1.4 (build)", "Versión v1.1.4 (build)");
+        put("version", "版本 v2.0.0", "版本 v2.0.0", "Version v2.0.0", "バージョン v2.0.0", "버전 v2.0.0", "Versión v2.0.0");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
@@ -335,28 +349,167 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+        put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
+        put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
+        put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
+        put("theme2", "綠色", "绿色", "Green", "グリーン", "그린", "Verde");
+        put("theme3", "紫色", "紫色", "Purple", "パープル", "퍼플", "Morado");
+        put("theme4", "粉色", "粉色", "Pink", "ピンク", "핑크", "Rosa");
+        put("theme5", "青色", "青色", "Teal", "ティール", "틸", "Verde azulado");
     }
     private String t(String key) {
+        if (lang == 2) {
+            String y = YUE.get(key);
+            if (y != null) return y;
+        }
         String[] v = STR.get(key);
-        return v == null ? key : v[lang];
+        if (v == null) return key;
+        int idx = lang < 2 ? lang : lang - 1; // STR has no Cantonese slot
+        return v[idx];
     }
     private String[] cats() { return new String[]{t("cat0"), t("cat1"), t("cat2"), t("cat3"), t("cat4")}; }
     private String[] pris() { return new String[]{t("pri0"), t("pri1"), t("pri2")}; }
     private String[] reps() { return new String[]{t("rep0"), t("rep1"), t("rep2"), t("rep3")}; }
 
+    // Cantonese (yue-HK), language index 2
+    private static final Map<String, String> YUE = new HashMap<>();
+    static {
+        YUE.put("mytasks", "我嘅任務");
+        YUE.put("search", "搜尋任務");
+        YUE.put("calview", "日曆檢視（撳日期睇嗰日任務）");
+        YUE.put("all", "全部");
+        YUE.put("today", "今日");
+        YUE.put("overdue", "已逾期");
+        YUE.put("donefilter", "已完成");
+        YUE.put("addhint", "新增任務… 試吓：聽日9點開會");
+        YUE.put("add", "新增任務");
+        YUE.put("pickdate", "揀日期");
+        YUE.put("tasks", "任務");
+        YUE.put("calendar", "日曆");
+        YUE.put("settings", "設定");
+        YUE.put("cat0", "個人");
+        YUE.put("cat1", "工作");
+        YUE.put("cat2", "購物");
+        YUE.put("cat3", "學習");
+        YUE.put("cat4", "其他");
+        YUE.put("pri0", "低");
+        YUE.put("pri1", "中");
+        YUE.put("pri2", "高");
+        YUE.put("category", "分類");
+        YUE.put("repeat", "重複");
+        YUE.put("priority", "優先級");
+        YUE.put("rep0", "唔重複");
+        YUE.put("rep1", "每日");
+        YUE.put("rep2", "每週");
+        YUE.put("rep3", "每月");
+        YUE.put("empty", "呢度仲未有任務，加一件啦");
+        YUE.put("statsfmt", "共 %d 件，已完成 %d 件");
+        YUE.put("duefmt", "今日到期 %d 件 · 已逾期 %d 件");
+        YUE.put("edit", "編輯任務");
+        YUE.put("subhint", "子任務，每行一個");
+        YUE.put("save", "儲存");
+        YUE.put("cancel", "取消");
+        YUE.put("delete", "刪除");
+        YUE.put("deleteask", "確定刪除呢件任務？");
+        YUE.put("addedcal", "已加入「%s」日曆，提早10分鐘通知");
+        YUE.put("nocal", "搵唔到可以寫入嘅日曆，請檢查日曆權限");
+        YUE.put("calfail", "加入日曆失敗");
+        YUE.put("aiask", "AI 提問");
+        YUE.put("stats", "統計");
+        YUE.put("langopt", "語言 Language");
+        YUE.put("darkopt", "深色模式切換");
+        YUE.put("keyopt", "AI API Key 設定");
+        YUE.put("tutorial", "重新睇新手教學");
+        YUE.put("about", "關於 Tasks");
+        YUE.put("settingsub", "AI、統計、語言、主題風格、深色模式都喺呢度");
+        YUE.put("darkon", "已開啟");
+        YUE.put("darkoff", "已關閉");
+        YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同 AI 提問");
+        YUE.put("version", "版本 v2.0.0");
+        YUE.put("previewbadge", "預覽版");
+        YUE.put("author", "作者：XIAO KE CHEN");
+        YUE.put("contact", "聯絡作者");
+        YUE.put("discordserver", "Discord 服務器");
+        YUE.put("telegramgroup", "Telegram 交流群");
+        YUE.put("privacy", "私隱政策");
+        YUE.put("terms", "用戶協議");
+        YUE.put("close", "關閉");
+        YUE.put("agreehint", "撳「開始使用」即表示你同意用戶協議同私隱政策。");
+        YUE.put("privacybody", "私隱政策\n\n最後更新：2026 年 12 月 17 日\n\n1. 資料儲存：任務同設定全部只存手機本地，唔會上傳去任何伺服器。\n2. 唔收集個人資料：唔使註冊，冇廣告同第三方追蹤。\n3. API Key 只存手機本地，唔會傳畀作者，請自己保管。\n4. 用 AI 提問嗰陣，你嘅問題會傳送去你揀嘅 AI 服務（DeepSeek／OpenAI／Gemini，冇填 Key 就用公共 API），點處理資料跟返嗰啲服務嘅私隱政策；唔好輸入密碼等敏感資料。\n5. 日曆同通知權限只用嚟加入日曆同到期提醒，可以隨時喺系統設定撤銷。\n6. 呢個 App 係開源軟件，可以睇原始碼確認資料點處理。\n7. 政策更新會跟新版本公布。\n\n有疑問請聯絡作者 XIAO KE CHEN。");
+        YUE.put("termsbody", "用戶協議\n\n最後更新：2026 年 12 月 17 日\n\n1. Tasks 係 XIAO KE CHEN 開發嘅免費開源待辦 App。\n2. 你可以跟開源授權使用同分享原始碼，再發布請保留作者署名。\n3. 本 App 按「現狀」提供，唔附任何保證；資料遺失等損失作者唔承擔責任，重要資料請自己備份。\n4. 用自己 API Key 產生嘅費用同額度由你自己負責；公共 AI API 係第三方免費服務，唔保證可用性。\n5. 請合法使用，AI 回覆只供參考，唔構成專業建議。\n6. 第三方 AI 同日曆服務跟返佢哋自己嘅條款。\n7. 協議更新會跟新版本公布，繼續使用即視為同意。\n\n撳「開始使用」即表示同意本協議同私隱政策。");
+        YUE.put("setlang", "設定你嘅語言");
+        YUE.put("current", "（而家）");
+        YUE.put("ok", "好");
+        YUE.put("prev", "上一頁");
+        YUE.put("next", "下一步");
+        YUE.put("start", "開始使用");
+        YUE.put("ob0t", "設定你嘅語言");
+        YUE.put("ob0b", "揀介面語言，之後隨時可以喺設定入面切換。");
+        YUE.put("ob1t", "第一步：新增任務");
+        YUE.put("ob1b", "喺上面輸入框打字，試吓「聽日9點開會」，日期同分類會自動解析。撳任務可以編輯同加子任務。");
+        YUE.put("ob2t", "第二步：功能區");
+        YUE.put("ob2b", "底部功能區：任務睇清單、日曆睇嗰日、設定入面有 AI 提問、統計、語言、主題風格同深色模式。");
+        YUE.put("ob3t", "完成！");
+        YUE.put("ob3b", "你學識喇。任務存手機本地，撳任務隔籬嘅日曆圖標可以加入系統日曆並提早通知。開始使用啦！");
+        YUE.put("statstitle", "統計");
+        YUE.put("statsbody", "總任務 %d 件\n已完成 %d 件（%d%%）\n今日到期 %d 件\n已逾期 %d 件");
+        YUE.put("aihint", "問 AI，或者打「聽日9點開會」直接建任務…");
+        YUE.put("send", "送出");
+        YUE.put("thinking", "諗緊…");
+        YUE.put("aifail", "AI 連唔上，請檢查網絡或 Key 設定。");
+        YUE.put("keytitle", "AI API Key（只存手機）");
+        YUE.put("keyhint", "貼上 Key，留空用公共 API");
+        YUE.put("keysaved", "Key 已儲存（只存手機）");
+        YUE.put("created", "已建立任務：%s");
+        YUE.put("none", "冇");
+        YUE.put("duelabel", "到期");
+        YUE.put("updateopt", "檢查更新");
+        YUE.put("checking", "檢查緊更新…");
+        YUE.put("uptodate", "已經係最新版本（%s）");
+        YUE.put("updateavail", "有新版本 %s");
+        YUE.put("updatebody", "而家版本 %s，可以更新到 %s。下載之後會跳出系統安裝畫面，請撳安裝。");
+        YUE.put("downloadinstall", "下載並安裝");
+        YUE.put("downloading", "下載緊更新…");
+        YUE.put("updatefail", "檢查更新失敗，請檢查網絡再試。");
+        YUE.put("noapk", "最新版本冇可以下載嘅 APK。");
+        YUE.put("installperm", "需要允許 Tasks 安裝應用程式，先可以安裝更新。撳「好」去設定開啟，開咗返嚟會自動繼續安裝。");
+        YUE.put("downloadprogress", "下載緊更新… %d%%");
+        YUE.put("downloadfail", "下載更新失敗：%s");
+        YUE.put("installfail", "開唔到安裝畫面：%s");
+        YUE.put("changelog", "更新日誌");
+        YUE.put("changelogbody", "v2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("themeopt", "主題風格");
+        YUE.put("theme0", "奶油黃");
+        YUE.put("theme1", "藍色");
+        YUE.put("theme2", "綠色");
+        YUE.put("theme3", "紫色");
+        YUE.put("theme4", "粉色");
+        YUE.put("theme5", "青色");
+    }
     // ---------- theme ----------
     private int textC() { return dark ? 0xFFE8EAED : 0xFF202124; }
     private int mutedC() { return dark ? 0xFF9AA0A6 : 0xFF5F6368; }
     private int cardC() { return dark ? 0xFF2D2E30 : 0xFFFFFFFF; }
-    private int chipC() { return dark ? 0xFF3C4043 : 0xFFE8F0FE; }
-    private int bgC() { return dark ? 0xFF202124 : 0xFFF8F9FA; }
-    private static final int BLUE = 0xFF1A73E8;
+    // Theme styles: cream yellow / blue / green / purple / pink / teal.
+    private static final int[] THEME_ACCENTS =
+            {0xFFB7791F, 0xFF1A73E8, 0xFF188038, 0xFF7B1FA2, 0xFFC2185B, 0xFF00838F};
+    private static final int[] THEME_SOFT_LIGHT =
+            {0xFFFFF3C4, 0xFFD3E3FD, 0xFFCEEAD6, 0xFFE9D5FF, 0xFFFCE4EC, 0xFFCCECEF};
+    private static final int[] THEME_SOFT_DARK =
+            {0xFF4A3A12, 0xFF2C3E5A, 0xFF1E3A28, 0xFF3A2450, 0xFF4A1F33, 0xFF173F45};
+    private static final int[] THEME_BG_LIGHT =
+            {0xFFFFFBEB, 0xFFF8F9FA, 0xFFF4FAF5, 0xFFFAF5FF, 0xFFFFF5F8, 0xFFF2FAFB};
+    private static final String[] THEME_DOTS = {"🟡", "🔵", "🟢", "🟣", "🩷", "🩵"};
+    private int accent() { return THEME_ACCENTS[themeIdx]; }
+    private int accentSoft() { return dark ? THEME_SOFT_DARK[themeIdx] : THEME_SOFT_LIGHT[themeIdx]; }
+    private int chipC() { return dark ? 0xFF3C4043 : accentSoft(); }
+    private int bgC() { return dark ? 0xFF202124 : THEME_BG_LIGHT[themeIdx]; }
 
     private GradientDrawable bg(int color, float radius) {
         GradientDrawable g = new GradientDrawable();
@@ -427,8 +580,15 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         dark = prefs().getBoolean("dark", false);
-        lang = prefs().getInt("langIdx", 0);
-        if (lang < 0 || lang > 5) lang = 0;
+        themeIdx = prefs().getInt("themeIdx", 1);
+        if (themeIdx < 0 || themeIdx >= THEME_ACCENTS.length) themeIdx = 1;
+        lang = prefs().getInt("langIdx", 1); // first use defaults to Simplified Chinese
+        // v2.0.0 inserted Cantonese at index 2; shift older saved choices.
+        if (!prefs().getBoolean("langV2", false)) {
+            if (lang >= 2) lang++;
+            prefs().edit().putInt("langIdx", lang).putBoolean("langV2", true).apply();
+        }
+        if (lang < 0 || lang > 6) lang = 1;
         load();
         build();
         if (Build.VERSION.SDK_INT >= 33) {
@@ -457,6 +617,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Edge-to-edge (Android 15+/17, targetSdk 35): keep content clear of the
+    // status bar, navigation bar and display cutout. Feedback from NeKo
+    // (Realme GT8 Pro, Android 17): UI sat too close to the top.
+    private void applySystemInsets(View v) { applySystemInsets(v, 0, 0, 0, 0); }
+    private void applySystemInsets(View v, int bl, int bt, int br, int bb) {
+        v.setOnApplyWindowInsetsListener((view, insets) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = bars.left; t = bars.top; r = bars.right; b = bars.bottom;
+            } else {
+                l = insets.getSystemWindowInsetLeft(); t = insets.getSystemWindowInsetTop();
+                r = insets.getSystemWindowInsetRight(); b = insets.getSystemWindowInsetBottom();
+            }
+            view.setPadding(bl + l, bt + t, br + r, bb + b);
+            return insets;
+        });
+        v.requestApplyInsets();
+    }
+
     // ---------- main UI (Google Tasks style) ----------
     private void build() {
         if (settingsAnims != null) {
@@ -465,17 +646,18 @@ public class MainActivity extends Activity {
         }
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(bgC());
+        applySystemInsets(rootFrame);
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(48, 140, 48, 260);
+        root.setPadding(72, 108, 72, 280);
         scroll.addView(root);
         rootFrame.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         if (selectedTab == 1) {
-            root.setPadding(48, 110, 48, 260);
+            root.setPadding(72, 96, 72, 280);
             addSettingsContent(root);
             addBottomNav();
             setContentView(rootFrame);
@@ -497,6 +679,36 @@ public class MainActivity extends Activity {
         });
         head.addView(themeBtn);
         root.addView(head);
+
+        // big clock: weekday + date + time, follows language and theme
+        LinearLayout clockCard = new LinearLayout(this);
+        clockCard.setOrientation(LinearLayout.VERTICAL);
+        clockCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        clockCard.setBackground(bg(accentSoft(), 36));
+        clockCard.setPadding(40, 36, 40, 36);
+        final TextView clockDate = tv("", 17, mutedC(), true);
+        clockDate.setGravity(Gravity.CENTER);
+        final TextView clockTime = tv("", 56, accent(), true);
+        clockTime.setGravity(Gravity.CENTER);
+        clockTime.setSingleLine(true);
+        clockCard.addView(clockDate);
+        clockCard.addView(clockTime);
+        root.addView(clockCard, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 20, 0, 8));
+        final Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!clockTime.isAttachedToWindow()) return;
+                Date now = new Date();
+                Locale loc = LANG_LOCALES[lang];
+                String datePat = (lang == 3 || lang == 6)
+                        ? "EEEE, d MMMM yyyy"
+                        : (lang == 5 ? "yyyy년 M월 d일 EEEE" : "yyyy年M月d日 EEEE");
+                clockDate.setText(new SimpleDateFormat(datePat, loc).format(now));
+                clockTime.setText(new SimpleDateFormat("HH:mm:ss", loc).format(now));
+                clockTime.postDelayed(this, 200);
+            }
+        };
+        clockTime.post(tick);
 
         statsLine = tv("", 14, mutedC(), false);
         statsLine.setPadding(0, 12, 0, 4);
@@ -571,7 +783,7 @@ public class MainActivity extends Activity {
                     : "overdue".equals(key) ? R.drawable.ic_star
                     : "done".equals(key) ? R.drawable.ic_check : R.drawable.ic_grid;
             compoundIcon(chip, chipIcon, filter.equals(key) ? Color.WHITE : textC());
-            chip.setBackground(bg(filter.equals(key) ? BLUE : chipC(), 40));
+            chip.setBackground(bg(filter.equals(key) ? accent() : chipC(), 40));
             chip.setPadding(36, 18, 36, 18);
             chip.setOnClickListener(v -> { filter = key; build(); });
             chipRow.addView(chip, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -596,19 +808,20 @@ public class MainActivity extends Activity {
 
         LinearLayout spRow = new LinearLayout(this);
         spRow.setOrientation(LinearLayout.HORIZONTAL);
-        Spinner catSp = spinner(cats());
-        Spinner priSp = spinner(pris());
-        priSp.setSelection(1);
-        Spinner repSp = spinner(reps());
-        spRow.addView(catSp, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        spRow.addView(priSp, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        spRow.addView(repSp, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Chooser catSp = catChooser(0);
+        Chooser priSp = priChooser(1);
+        Chooser repSp = repChooser(0);
+        spRow.addView(catSp.view, margins(lp(0, 112, 1), 0, 0, 8, 0));
+        spRow.addView(priSp.view, margins(lp(0, 112, 1), 8, 0, 8, 0));
+        spRow.addView(repSp.view, margins(lp(0, 112, 1), 8, 0, 0, 0));
         card.addView(spRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 16));
 
         TextView dateBtn = tv(pickedDue > 0 ? "" + fmt(pickedDue) : t("pickdate"), 15, textC(), false);
         dateBtn.setBackground(bg(chipC(), 28));
-        dateBtn.setPadding(36, 24, 36, 24);
+        dateBtn.setPadding(36, 0, 36, 0);
+        dateBtn.setMinimumHeight(112);
+        dateBtn.setGravity(Gravity.CENTER_VERTICAL);
         compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
         dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
             pickedDue = ms;
@@ -620,7 +833,7 @@ public class MainActivity extends Activity {
         Button add = new Button(this);
         add.setText(t("add"));
         add.setTextColor(Color.WHITE);
-        add.setBackground(bg(BLUE, 40));
+        add.setBackground(bg(accent(), 40));
         add.setPadding(48, 28, 48, 28);
         compoundIcon(add, R.drawable.ic_plus, Color.WHITE);
         add.setOnClickListener(v -> {
@@ -628,10 +841,10 @@ public class MainActivity extends Activity {
             if (text.isEmpty()) return;
             Task task = parseNatural(text);
             // explicit spinner choices win when user changed them from defaults
-            if (catSp.getSelectedItemPosition() != 0) task.cat = catSp.getSelectedItemPosition();
-            task.pri = Math.max(task.pri, priSp.getSelectedItemPosition() == 1 ? task.pri
-                    : priSp.getSelectedItemPosition());
-            if (repSp.getSelectedItemPosition() != 0) task.repeat = repSp.getSelectedItemPosition();
+            if (catSp.selected != 0) task.cat = catSp.selected;
+            task.pri = Math.max(task.pri, priSp.selected == 1 ? task.pri
+                    : priSp.selected);
+            if (repSp.selected != 0) task.repeat = repSp.selected;
             if (pickedDue > 0) task.due = pickedDue;
             tasks.add(0, task);
             pickedDue = 0;
@@ -667,12 +880,12 @@ public class MainActivity extends Activity {
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
             cell.setPadding(8, 10, 8, 10);
-            cell.setBackground(bg(idx==selectedTab?0xFFD3E3FD:(dark?0xFF2C2822:0xFFF1F3F4),48));
-            ImageView icon = icon(tabIcons[i], 80, idx == selectedTab ? BLUE : textC());
+            cell.setBackground(bg(idx==selectedTab?accentSoft():(dark?0xFF2C2822:0xFFF1F3F4),48));
+            ImageView icon = icon(tabIcons[i], 80, idx == selectedTab ? accent() : textC());
             LinearLayout.LayoutParams iconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0);
             iconLp.gravity = Gravity.CENTER_HORIZONTAL;
-            TextView label = tv(tabs[i], 12, idx == selectedTab ? BLUE : textC(), true);
+            TextView label = tv(tabs[i], 12, idx == selectedTab ? accent() : textC(), true);
             label.setGravity(Gravity.CENTER);
             cell.addView(icon, iconLp);
             if (idx == selectedTab) icon.post(() -> morphPop(icon));
@@ -688,24 +901,126 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         navLp.gravity = Gravity.BOTTOM;
-        navLp.setMargins(36, 0, 36, 48);
+        navLp.setMargins(48, 0, 48, 40);
         rootFrame.addView(nav, navLp);
 
     }
 
-    private Spinner spinner(String[] items) {
-        Spinner sp = new Spinner(this);
-        ArrayAdapter<String> ad = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item, items) {
-            @Override public View getView(int pos, View convert, ViewGroup parent) {
-                View v = super.getView(pos, convert, parent);
-                if (v instanceof TextView) ((TextView) v).setTextColor(textC());
-                return v;
-            }
-        };
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        sp.setAdapter(ad);
-        return sp;
+    /** Custom pill chooser: tap opens a rounded themed card, no system spinner popup. */
+    private class Chooser {
+        final LinearLayout view;
+        final TextView label;
+        final ImageView leadIcon;
+        final String title;
+        final String[] items;
+        final int[] icons;
+        int selected;
+
+        Chooser(String title, String[] items, int[] icons, int initial) {
+            this.title = title;
+            this.items = items;
+            this.icons = icons;
+            this.selected = Math.max(0, Math.min(initial, items.length - 1));
+            view = new LinearLayout(MainActivity.this);
+            view.setOrientation(LinearLayout.HORIZONTAL);
+            view.setGravity(Gravity.CENTER);
+            view.setBackground(bg(chipC(), 28));
+            view.setPadding(18, 0, 18, 0);
+            view.setMinimumHeight(112);
+            view.setClickable(true);
+            view.setFocusable(true);
+            leadIcon = icon(icons[selected], 48, accent());
+            label = tv(items[selected], 14, textC(), true);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setGravity(Gravity.CENTER);
+            ImageView chev = icon(R.drawable.ic_chevron_down, 40, mutedC());
+            LinearLayout.LayoutParams iconLp = lp(48, 48, 0);
+            iconLp.gravity = Gravity.CENTER_VERTICAL;
+            view.addView(leadIcon, iconLp);
+            LinearLayout.LayoutParams labelLp = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            labelLp.gravity = Gravity.CENTER_VERTICAL;
+            view.addView(label, margins(labelLp, 8, 0, 8, 0));
+            LinearLayout.LayoutParams chevLp = lp(40, 40, 0);
+            chevLp.gravity = Gravity.CENTER_VERTICAL;
+            view.addView(chev, chevLp);
+            view.setOnClickListener(v -> showChooser(this));
+        }
+
+        void setSelected(int idx) {
+            selected = idx;
+            label.setText(items[idx]);
+            leadIcon.setImageResource(icons[idx]);
+            leadIcon.setColorFilter(accent(), PorterDuff.Mode.SRC_IN);
+            morphPop(leadIcon);
+        }
+    }
+
+    private Chooser chooser(String title, String[] items, int[] icons, int initial) {
+        return new Chooser(title, items, icons, initial);
+    }
+
+    private Chooser catChooser(int initial) {
+        return chooser(t("category"), cats(), new int[]{R.drawable.ic_user,
+                R.drawable.ic_briefcase, R.drawable.ic_cart, R.drawable.ic_book,
+                R.drawable.ic_tag}, initial);
+    }
+
+    private Chooser priChooser(int initial) {
+        return chooser(t("priority"), pris(), new int[]{R.drawable.ic_flag, R.drawable.ic_star, R.drawable.ic_sparkle}, initial);
+    }
+
+    private Chooser repChooser(int initial) {
+        return chooser(t("repeat"), reps(), new int[]{R.drawable.ic_ban,
+                R.drawable.ic_repeat, R.drawable.ic_calendar, R.drawable.ic_calendar_plus}, initial);
+    }
+
+    private void showChooser(final Chooser ch) {
+        final Dialog dlg = new Dialog(this);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(bg(cardC(), 48));
+        card.setPadding(40, 40, 40, 32);
+        TextView title = tv(ch.title, 19, textC(), true);
+        title.setGravity(Gravity.CENTER);
+        card.addView(title, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
+        for (int i = 0; i < ch.items.length; i++) {
+            final int idx = i;
+            boolean sel = idx == ch.selected;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(bg(sel ? accentSoft() : (dark ? 0xFF3C4043 : 0xFFF1F3F4), 32));
+            row.setPadding(28, 24, 28, 24);
+            row.setClickable(true);
+            row.setFocusable(true);
+            // icon in a soft themed circle
+            FrameLayout badge = new FrameLayout(this);
+            badge.setBackground(bg(sel ? accent() : chipC(), 999));
+            ImageView ic = icon(ch.icons[idx], 56, sel ? Color.WHITE : accent());
+            FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(56, 56);
+            icLp.gravity = Gravity.CENTER;
+            badge.addView(ic, icLp);
+            row.addView(badge, lp(88, 88, 0));
+            TextView name = tv(ch.items[idx], 16, sel ? accent() : textC(), sel);
+            row.addView(name, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 24, 0, 0, 0));
+            if (sel) row.addView(icon(R.drawable.ic_check, 60, accent()));
+            row.setOnClickListener(v -> {
+                ch.setSelected(idx);
+                dlg.dismiss();
+            });
+            card.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 14));
+        }
+        dlg.setContentView(card);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86f);
+            dlg.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dlg.show();
     }
 
     private String fmt(long ms) {
@@ -872,15 +1187,15 @@ public class MainActivity extends Activity {
         subIn.setTextColor(textC());
         subIn.setHintTextColor(mutedC());
         box.addView(subIn);
-        Spinner catSp = spinner(cats());
-        catSp.setSelection(task.cat);
-        Spinner priSp = spinner(pris());
-        priSp.setSelection(task.pri);
-        Spinner repSp = spinner(reps());
-        repSp.setSelection(task.repeat);
-        box.addView(catSp);
-        box.addView(priSp);
-        box.addView(repSp);
+        Chooser catSp = catChooser(task.cat);
+        Chooser priSp = priChooser(task.pri);
+        Chooser repSp = repChooser(task.repeat);
+        box.addView(catSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 12, 0, 12));
+        box.addView(priSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
+        box.addView(repSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
         final long[] dueHolder = {task.due};
         TextView dateBtn = tv(task.due > 0 ? "" + fmt(task.due) : t("pickdate"), 15, textC(), false);
         dateBtn.setPadding(24, 24, 24, 24);
@@ -897,9 +1212,9 @@ public class MainActivity extends Activity {
                     String nt = titleIn.getText().toString().trim();
                     if (!nt.isEmpty()) task.title = nt;
                     task.sub = subIn.getText().toString();
-                    task.cat = catSp.getSelectedItemPosition();
-                    task.pri = priSp.getSelectedItemPosition();
-                    task.repeat = repSp.getSelectedItemPosition();
+                    task.cat = catSp.selected;
+                    task.pri = priSp.selected;
+                    task.repeat = repSp.selected;
                     task.due = dueHolder[0];
                     save();
                     scheduleReminder(task);
@@ -1091,7 +1406,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------- settings tab: shown in the main screen via the bottom menu ----------
-    // (AI / stats / language / dark / key / tutorial / update / about)
+    // (AI / stats / language / dark / theme / tutorial / update / about)
     private void addSettingsContent(LinearLayout page) {
         // header: title only (bottom menu switches back to tasks)
         LinearLayout setHead = new LinearLayout(this);
@@ -1166,14 +1481,14 @@ public class MainActivity extends Activity {
 
         settingRow(card, R.drawable.ic_sparkles, t("aiask"), "", v -> aiPage());
         settingRow(card, R.drawable.ic_chart, t("stats"), "", v -> statsPage());
-        settingRow(card, R.drawable.ic_globe, t("langopt"), LANG_NAMES[lang], v -> languageDialog());
+        settingRow(card, R.drawable.ic_globe, t("langopt"), LANG_FLAGS[lang] + " " + LANG_NAMES[lang], v -> languageDialog());
         settingRow(card, dark ? R.drawable.ic_moon : R.drawable.ic_sun, t("darkopt"),
                 t(dark ? "darkon" : "darkoff"), v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
             build();
         });
-        settingRow(card, R.drawable.ic_key, t("keyopt"), "", v -> keyDialog());
+        settingRow(card, R.drawable.ic_star, t("themeopt"), t("theme" + themeIdx), v -> themeDialog());
         settingRow(card, R.drawable.ic_book, t("tutorial"), "", v -> onboarding());
         settingRow(card, R.drawable.ic_download, t("updateopt"), currentVersionName(), v -> checkForUpdate());
         settingRow(card, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
@@ -1191,7 +1506,7 @@ public class MainActivity extends Activity {
         row.setPadding(36, 34, 28, 34);
         row.setBackground(bg(chipC(), 28));
         row.setOnClickListener(v -> { morphPop(row); action.onClick(v); });
-        ImageView rowIcon = icon(iconRes, 76, BLUE);
+        ImageView rowIcon = icon(iconRes, 76, accent());
         row.addView(rowIcon);
         TextView rowLabel = tv(label, 17, textC(), false);
         rowLabel.setPadding(28, 0, 0, 0);
@@ -1475,10 +1790,12 @@ public class MainActivity extends Activity {
     }
 
     // ---------- about page + privacy policy / terms ----------
-    private ImageView logoView() {
+    private ImageView logoView() { return logoView(420); }
+    private ImageView logoView(int size) {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_tasks_check);
-        logo.setLayoutParams(new LinearLayout.LayoutParams(320, 320));
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         return logo;
     }
 
@@ -1486,7 +1803,7 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setTextColor(primary ? Color.WHITE : textC());
-        b.setBackground(bg(primary ? BLUE : chipC(), 48));
+        b.setBackground(bg(primary ? accent() : chipC(), 48));
         b.setPadding(48, 28, 48, 28);
         return b;
     }
@@ -1497,32 +1814,21 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(72, 140, 72, 72);
+        page.setPadding(72, 84, 72, 72);
         page.setBackgroundColor(bgC());
 
         LinearLayout.LayoutParams logoLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(logoView(), logoLp);
+        page.addView(logoView(560), logoLp);
 
         TextView name = tv("Tasks", 32, textC(), true);
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, 40, 0, 12);
         page.addView(name);
-        // Preview build: version text + "preview" badge.
-        LinearLayout versionRow = new LinearLayout(this);
-        versionRow.setOrientation(LinearLayout.HORIZONTAL);
-        versionRow.setGravity(Gravity.CENTER);
         TextView version = tv(t("version"), 16, mutedC(), true);
         version.setGravity(Gravity.CENTER);
-        versionRow.addView(version);
-        TextView previewBadge = tv(t("previewbadge"), 12, Color.WHITE, true);
-        previewBadge.setGravity(Gravity.CENTER);
-        previewBadge.setBackground(bg(BLUE, 999));
-        previewBadge.setPadding(28, 8, 28, 8);
-        versionRow.addView(previewBadge, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 20, 0, 0, 0));
-        page.addView(versionRow);
+        page.addView(version);
         TextView author = tv(t("author"), 16, mutedC(), false);
         author.setGravity(Gravity.CENTER);
         author.setPadding(0, 12, 0, 0);
@@ -1576,6 +1882,7 @@ public class MainActivity extends Activity {
         sv.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
+        applySystemInsets(sv);
         dlg.show();
         if (dlg.getWindow() != null) {
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1628,7 +1935,7 @@ public class MainActivity extends Activity {
                 android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(72, 140, 72, 72);
+        page.setPadding(72, 84, 72, 72);
         page.setBackgroundColor(bgC());
         TextView title = tv(t("changelog"), 26, textC(), true);
         title.setPadding(0, 0, 0, 36);
@@ -1646,6 +1953,7 @@ public class MainActivity extends Activity {
         sv.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
+        applySystemInsets(sv);
         dlg.show();
         if (dlg.getWindow() != null) {
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1660,7 +1968,7 @@ public class MainActivity extends Activity {
                 android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(72, 140, 72, 72);
+        page.setPadding(72, 84, 72, 72);
         page.setBackgroundColor(bgC());
 
         TextView title = tv(privacy ? t("privacy") : t("terms"), 26, textC(), true);
@@ -1680,6 +1988,7 @@ public class MainActivity extends Activity {
         sv.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
+        applySystemInsets(sv);
         dlg.show();
         if (dlg.getWindow() != null) {
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1689,15 +1998,32 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void themeDialog() {
+        String[] items = new String[THEME_ACCENTS.length];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = THEME_DOTS[i] + " " + t("theme" + i)
+                    + (i == themeIdx ? " ✓" + t("current") : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(t("themeopt"))
+                .setItems(items, (d, w) -> {
+                    themeIdx = w;
+                    prefs().edit().putInt("themeIdx", themeIdx).apply();
+                    build();
+                })
+                .setNegativeButton(t("cancel"), null).show();
+    }
+
     private void languageDialog() {
-        String[] items = new String[6];
-        for (int i = 0; i < 6; i++) {
-            items[i] = (i == lang ? "✓ " : "") + LANG_NAMES[i]
+        String[] items = new String[LANG_NAMES.length];
+        for (int pos = 0; pos < LANG_ORDER.length; pos++) {
+            int i = LANG_ORDER[pos];
+            items[pos] = LANG_FLAGS[i] + (i == lang ? " ✓ " : " ") + LANG_NAMES[i]
                     + (i == lang ? t("current") : "");
         }
         new AlertDialog.Builder(this)
                 .setTitle(t("setlang"))
-                .setItems(items, (d, w) -> setLanguage(w))
+                .setItems(items, (d, w) -> setLanguage(LANG_ORDER[w]))
                 .setNegativeButton(t("cancel"), null).show();
     }
 
@@ -1734,7 +2060,7 @@ public class MainActivity extends Activity {
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(72, 120, 72, 72);
+        page.setPadding(72, 84, 72, 72);
         page.setBackgroundColor(bgC());
 
         ImageView logo = logoView();
@@ -1743,7 +2069,7 @@ public class MainActivity extends Activity {
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(logo, logoLp);
 
-        final ImageView icon = icon(R.drawable.ic_globe, 160, BLUE);
+        final ImageView icon = icon(R.drawable.ic_globe, 160, accent());
         LinearLayout.LayoutParams obIconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
         obIconLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -1756,7 +2082,7 @@ public class MainActivity extends Activity {
         final TextView body = tv("", 16, mutedC(), false);
         body.setGravity(Gravity.CENTER);
         page.addView(body);
-        final TextView dots = tv("", 16, BLUE, false);
+        final TextView dots = tv("", 16, accent(), false);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, 40, 0, 28);
         page.addView(dots);
@@ -1764,7 +2090,7 @@ public class MainActivity extends Activity {
         // language buttons (only visible on page 0)
         final LinearLayout langBox = new LinearLayout(this);
         langBox.setOrientation(LinearLayout.VERTICAL);
-        final Button[] langBtns = new Button[6];
+        final Button[] langBtns = new Button[LANG_NAMES.length];
         final int[] step = {0};
         final int[] icons = {R.drawable.ic_globe, R.drawable.ic_check,
                 R.drawable.ic_grid, R.drawable.ic_sparkles};
@@ -1807,9 +2133,9 @@ public class MainActivity extends Activity {
                 obTermsBtn.setText(t("terms"));
                 obTermsBtn.setTextColor(textC());
                 obTermsBtn.setBackground(bg(chipC(), 48));
-                for (int i = 0; i < 6; i++) {
-                    langBtns[i].setText((i == lang ? "✓ " : "") + LANG_NAMES[i]
-                            + (i == lang ? t("current") : ""));
+                for (int i = 0; i < LANG_NAMES.length; i++) {
+                    langBtns[i].setText(LANG_FLAGS[i] + (i == lang ? " ✓ " : " ")
+                            + LANG_NAMES[i] + (i == lang ? t("current") : ""));
                     langBtns[i].setBackground(bg(i == lang ? chipC() : cardC(), 28));
                     langBtns[i].setTextColor(textC());
                 }
@@ -1818,16 +2144,19 @@ public class MainActivity extends Activity {
                 compoundIcon(next, step[0] == 3 ? R.drawable.ic_check : R.drawable.ic_chevron_right, Color.WHITE);
                 compoundIcon(obPrivacyBtn, R.drawable.ic_info, textC());
                 compoundIcon(obTermsBtn, R.drawable.ic_book, textC());
-                for (int i = 0; i < 6; i++) compoundIcon(langBtns[i], R.drawable.ic_globe, textC());
                 prev.setVisibility(step[0] == 0 ? View.INVISIBLE : View.VISIBLE);
                 next.setText(step[0] == 3 ? t("start") : t("next"));
             }
         };
 
-        for (int i = 0; i < 6; i++) {
-            final int idx = i;
+        for (int pos = 0; pos < LANG_ORDER.length; pos++) {
+            final int idx = LANG_ORDER[pos];
             Button b = new Button(this);
-            b.setPadding(0, 24, 0, 24);
+            b.setAllCaps(false);
+            b.setSingleLine(true);
+            b.setGravity(Gravity.CENTER);
+            b.setTextSize(17);
+            b.setPadding(48, 24, 48, 24);
             b.setOnClickListener(v -> {
                 lang = idx;
                 prefs().edit().putInt("langIdx", lang).apply();
@@ -1838,7 +2167,7 @@ public class MainActivity extends Activity {
                             page.animate().alpha(1f).setDuration(220).start();
                         }).start();
             });
-            langBtns[i] = b;
+            langBtns[idx] = b;
             langBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
         }
@@ -1855,7 +2184,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 16));
 
         next.setTextColor(Color.WHITE);
-        next.setBackground(bg(BLUE, 48));
+        next.setBackground(bg(accent(), 48));
         next.setPadding(0, 30, 0, 30);
         next.setOnClickListener(v -> {
             if (step[0] >= 3) {
@@ -1876,6 +2205,7 @@ public class MainActivity extends Activity {
         sv.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(sv);
+        applySystemInsets(sv);
         dlg.show();
         if (dlg.getWindow() != null) {
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1891,12 +2221,15 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(56, 32, 56, 8);
         final String[] providers = {"deepseek", "openai", "gemini"};
-        Spinner providerSp = spinner(new String[]{"DeepSeek", "OpenAI", "Gemini"});
         String savedProvider = prefs().getString("provider", "deepseek");
+        int savedIdx = 0;
         for (int i = 0; i < providers.length; i++) {
-            if (providers[i].equals(savedProvider)) providerSp.setSelection(i);
+            if (providers[i].equals(savedProvider)) savedIdx = i;
         }
-        box.addView(providerSp);
+        Chooser providerSp = chooser("AI", new String[]{"DeepSeek", "OpenAI", "Gemini"},
+                new int[]{R.drawable.ic_sparkle, R.drawable.ic_sparkles, R.drawable.ic_star}, savedIdx);
+        box.addView(providerSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
         EditText keyIn = new EditText(this);
         keyIn.setHint(t("keyhint"));
         keyIn.setText(prefs().getString(savedProvider + "key", ""));
@@ -1907,7 +2240,7 @@ public class MainActivity extends Activity {
                 .setTitle(t("keytitle"))
                 .setView(box)
                 .setPositiveButton(t("save"), (d, w) -> {
-                    String provider = providers[providerSp.getSelectedItemPosition()];
+                    String provider = providers[providerSp.selected];
                     prefs().edit()
                             .putString("provider", provider)
                             .putString(provider + "key", keyIn.getText().toString().trim())
@@ -1923,7 +2256,7 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(bgC());
-        page.setPadding(40, 120, 40, 40);
+        page.setPadding(56, 84, 56, 40);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -1934,8 +2267,8 @@ public class MainActivity extends Activity {
         head.addView(back);
         TextView title = tv(t("aiask"), 20, textC(), true);
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView keyBtn = tv("Key", 15, BLUE, true);
-        compoundIcon(keyBtn, R.drawable.ic_key, BLUE);
+        TextView keyBtn = tv("Key", 15, accent(), true);
+        compoundIcon(keyBtn, R.drawable.ic_key, accent());
         keyBtn.setPadding(24, 12, 24, 12);
         keyBtn.setOnClickListener(v -> keyDialog());
         head.addView(keyBtn);
@@ -1959,7 +2292,7 @@ public class MainActivity extends Activity {
         Button send = new Button(this);
         send.setText(t("send"));
         send.setTextColor(Color.WHITE);
-        send.setBackground(bg(BLUE, 40));
+        send.setBackground(bg(accent(), 40));
         send.setPadding(48, 24, 48, 24);
         compoundIcon(send, R.drawable.ic_send, Color.WHITE);
         inputRow.addView(send, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1994,6 +2327,7 @@ public class MainActivity extends Activity {
         });
 
         dlg.setContentView(page);
+        applySystemInsets(page, 56, 84, 56, 40);
         dlg.show();
     }
 
