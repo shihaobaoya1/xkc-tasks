@@ -1,0 +1,1 @@
+Final preview: contact links (X, Discord, Telegram official icons) added to the About page, all icons enlarged to medium size. Last preview release; a bigger official release is coming next.
