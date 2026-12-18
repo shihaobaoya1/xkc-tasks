@@ -4,14 +4,13 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlarmManager;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.app.Dialog;
 import android.app.PendingIntent;
-import android.app.TimePickerDialog;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.view.ContextThemeWrapper;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -64,8 +63,6 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Tasks - open source, offline-first todo app. Single Activity, pure Java, no AndroidX.
@@ -132,9 +129,9 @@ public class MainActivity extends Activity {
         put("today", "今天", "今天", "Today", "今日", "오늘", "Hoy");
         put("overdue", "已逾期", "已逾期", "Overdue", "期限切れ", "기한 지남", "Vencido");
         put("donefilter", "已完成", "已完成", "Completed", "完了", "완료", "Completado");
-        put("addhint", "新增任務… 試試：明天9點開會", "新增任务… 试试：明天9点开会",
-                "Add a task… try: meeting tomorrow 9am", "タスク追加… 例：明日9時会議",
-                "작업 추가… 예: 내일 9시 회의", "Añadir tarea… ej.: reunión mañana 9");
+        put("addhint", "新增任務…", "新增任务…",
+                "Add a task…", "タスク追加…",
+                "작업 추가…", "Añadir tarea…");
         put("add", "新增工作", "新增工作", "Add task", "タスク追加", "작업 추가", "Añadir tarea");
         put("pickdate", "選日期", "选日期", "Pick date", "日付選択", "날짜 선택", "Elegir fecha");
         put("tasks", "任務", "任务", "Tasks", "タスク", "작업", "Tareas");
@@ -202,7 +199,7 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v2.0.0", "版本 v2.0.0", "Version v2.0.0", "バージョン v2.0.0", "버전 v2.0.0", "Versión v2.0.0");
+        put("version", "版本 v2.1.0", "版本 v2.1.0", "Version v2.1.0", "バージョン v2.1.0", "버전 v2.1.0", "Versión v2.1.0");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
@@ -249,12 +246,12 @@ public class MainActivity extends Activity {
                 "Elige el idioma. Puedes cambiarlo en Ajustes.");
         put("ob1t", "第一步：新增任務", "第一步：新增任务", "Step 1: Add a task",
                 "ステップ1：タスク追加", "1단계: 작업 추가", "Paso 1: Añade una tarea");
-        put("ob1b", "在上方輸入框打字，試試「明天9點開會」，日期和分類會自動解析。點任務可以編輯和加子任務。",
-                "在上方输入框打字，试试「明天9点开会」，日期和分类会自动解析。点任务可以编辑和加子任务。",
-                "Type in the box above, e.g. \"meeting tomorrow 9am\" — date and category are detected. Tap a task to edit it and add subtasks.",
-                "上の入力欄に「明日9時会議」と打つと日付と分類を自動判定。タスクをタップで編集できます。",
-                "위 입력란에 \"내일 9시 회의\"라고 쓰면 날짜와 분류가 자동 인식됩니다. 작업을 눌러 편집하세요.",
-                "Escribe arriba, ej. «reunión mañana 9»: la fecha y categoría se detectan solas. Toca una tarea para editarla.");
+        put("ob1b", "點右下角 + 新增任務，輸入標題，再選分類、優先級、重複和日期。點任務可以編輯和加子任務。",
+                "点右下角 + 新增任务，输入标题，再选分类、优先级、重复和日期。点任务可以编辑和加子任务。",
+                "Tap the + button to add a task: type a title, then pick category, priority, repeat and date. Tap a task to edit it and add subtasks.",
+                "右下の + でタスク追加：タイトルを入力し、カテゴリ・優先度・繰り返し・日付を選択。タスクをタップで編集できます。",
+                "오른쪽 아래 + 를 눌러 작업 추가: 제목 입력 후 분류·우선순위·반복·날짜 선택. 작업을 눌러 편집하세요.",
+                "Toca + para añadir una tarea: escribe el título y elige categoría, prioridad, repetición y fecha. Toca una tarea para editarla.");
         put("ob2t", "第二步：功能區", "第二步：功能区", "Step 2: The bottom bar",
                 "ステップ2：下部バー", "2단계: 하단 바", "Paso 2: La barra inferior");
         put("ob2b", "底部功能區：任務看清單、日曆看當天、設定裡集中了 AI 提問、統計、語言和深色模式。",
@@ -277,9 +274,9 @@ public class MainActivity extends Activity {
                 "全 %d 件\n完了 %d 件（%d%%）\n今日期限 %d 件\n期限切れ %d 件",
                 "총 %d개\n완료 %d개 (%d%%)\n오늘 마감 %d개\n기한 지남 %d개",
                 "Total %d\nCompletadas %d (%d%%)\nVencen hoy %d\nVencidas %d");
-        put("aihint", "問 AI，或打「明天9點開會」直接建任務…",
-                "问 AI，或打「明天9点开会」直接建任务…",
-                "Ask AI, or type \"meeting tomorrow 9am\" to create a task…",
+        put("aihint", "問 AI…",
+                "问 AI…",
+                "Ask AI…",
                 "AIに質問、またはタスクを入力…", "AI에게 묻거나 작업을 입력…",
                 "Pregunta a la IA o escribe una tarea…");
         put("send", "送出", "发送", "Send", "送信", "보내기", "Enviar");
@@ -349,12 +346,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
         put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
         put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
         put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
@@ -387,7 +384,7 @@ public class MainActivity extends Activity {
         YUE.put("today", "今日");
         YUE.put("overdue", "已逾期");
         YUE.put("donefilter", "已完成");
-        YUE.put("addhint", "新增任務… 試吓：聽日9點開會");
+        YUE.put("addhint", "新增任務…");
         YUE.put("add", "新增任務");
         YUE.put("pickdate", "揀日期");
         YUE.put("tasks", "任務");
@@ -431,7 +428,7 @@ public class MainActivity extends Activity {
         YUE.put("darkon", "已開啟");
         YUE.put("darkoff", "已關閉");
         YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同 AI 提問");
-        YUE.put("version", "版本 v2.0.0");
+        YUE.put("version", "版本 v2.1.0");
         YUE.put("previewbadge", "預覽版");
         YUE.put("author", "作者：XIAO KE CHEN");
         YUE.put("contact", "聯絡作者");
@@ -452,14 +449,14 @@ public class MainActivity extends Activity {
         YUE.put("ob0t", "設定你嘅語言");
         YUE.put("ob0b", "揀介面語言，之後隨時可以喺設定入面切換。");
         YUE.put("ob1t", "第一步：新增任務");
-        YUE.put("ob1b", "喺上面輸入框打字，試吓「聽日9點開會」，日期同分類會自動解析。撳任務可以編輯同加子任務。");
+        YUE.put("ob1b", "撳右下角 + 新增任務，輸入標題，再揀分類、優先級、重複同日期。撳任務可以編輯同加子任務。");
         YUE.put("ob2t", "第二步：功能區");
         YUE.put("ob2b", "底部功能區：任務睇清單、日曆睇嗰日、設定入面有 AI 提問、統計、語言、主題風格同深色模式。");
         YUE.put("ob3t", "完成！");
         YUE.put("ob3b", "你學識喇。任務存手機本地，撳任務隔籬嘅日曆圖標可以加入系統日曆並提早通知。開始使用啦！");
         YUE.put("statstitle", "統計");
         YUE.put("statsbody", "總任務 %d 件\n已完成 %d 件（%d%%）\n今日到期 %d 件\n已逾期 %d 件");
-        YUE.put("aihint", "問 AI，或者打「聽日9點開會」直接建任務…");
+        YUE.put("aihint", "問 AI…");
         YUE.put("send", "送出");
         YUE.put("thinking", "諗緊…");
         YUE.put("aifail", "AI 連唔上，請檢查網絡或 Key 設定。");
@@ -483,7 +480,7 @@ public class MainActivity extends Activity {
         YUE.put("downloadfail", "下載更新失敗：%s");
         YUE.put("installfail", "開唔到安裝畫面：%s");
         YUE.put("changelog", "更新日誌");
-        YUE.put("changelogbody", "v2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("changelogbody", "v2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
         YUE.put("themeopt", "主題風格");
         YUE.put("theme0", "奶油黃");
         YUE.put("theme1", "藍色");
@@ -572,6 +569,125 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams margins(LinearLayout.LayoutParams p, int l, int top, int r, int b) {
         p.setMargins(l, top, r, b);
         return p;
+    }
+
+    // ---------- unified rounded themed dialogs ----------
+    // Every popup in the app (confirm / info / progress / pickers / date-time)
+    // goes through these helpers so it matches showTaskDialog/showPickDialog:
+    // rounded cardC() card, chipC() secondary buttons, accent() primary
+    // button, textC()/mutedC() text. No white square system dialogs, and
+    // dark mode never flashbangs.
+    private interface DialogAction { void run(); }
+
+    private LinearLayout dialogCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(bg(cardC(), 48));
+        card.setPadding(48, 44, 48, 40);
+        return card;
+    }
+
+    private Dialog createStyledDialog(View content, float widthFraction,
+                                      boolean cancelable) {
+        Dialog dlg = new Dialog(this, dark
+                ? R.style.TasksDialogDark : R.style.TasksDialogLight);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.TRANSPARENT);
+        sv.addView(content);
+        dlg.setContentView(sv);
+        dlg.setCancelable(cancelable);
+        dlg.setCanceledOnTouchOutside(cancelable);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            dlg.getWindow().setDimAmount(0.45f);
+            int w = (int) (getResources().getDisplayMetrics().widthPixels
+                    * widthFraction);
+            dlg.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        return dlg;
+    }
+
+
+    /** Full-screen pages (About / changelog / legal / onboarding / AI):
+     *  same dark/light split instead of always-light theme. */
+    private Dialog fullPageDialog() {
+        return new Dialog(this, dark
+                ? R.style.TasksFullPageDark : R.style.TasksFullPageLight);
+    }
+
+    private Button dialogButton(String text, boolean primary) {
+        return dialogButton(text, primary, false);
+    }
+
+    private Button dialogButton(String text, boolean primary, boolean danger) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTextColor(primary ? Color.WHITE : textC());
+        b.setBackground(bg(primary ? (danger ? 0xFFD93025 : accent()) : chipC(), 40));
+        b.setPadding(40, 26, 40, 26);
+        b.setMinimumHeight(112);
+        return b;
+    }
+
+    /** Cancel (left, chip) + primary (right, accent/red) button row.
+     *  Either text may be null. The dialog dismisses before the action. */
+    private LinearLayout dialogButtonRow(final Dialog dlg, String negText,
+                                         final DialogAction neg, String posText,
+                                         final DialogAction pos, boolean danger) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        if (negText != null) {
+            Button b = dialogButton(negText, false);
+            b.setOnClickListener(v -> {
+                dlg.dismiss();
+                if (neg != null) neg.run();
+            });
+            row.addView(b, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1),
+                    0, 0, posText != null ? 10 : 0, 0));
+        }
+        if (posText != null) {
+            Button b = dialogButton(posText, true, danger);
+            b.setOnClickListener(v -> {
+                dlg.dismiss();
+                if (pos != null) pos.run();
+            });
+            row.addView(b, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1),
+                    negText != null ? 10 : 0, 0, 0, 0));
+        }
+        return row;
+    }
+
+    private TextView dialogTitle(String text) {
+        TextView title = tv(text, 20, textC(), true);
+        title.setGravity(Gravity.CENTER);
+        return title;
+    }
+
+    /** Rounded themed replacement for system message/confirm boxes. */
+    private void showMessageDialog(String title, String message, String posText,
+                                   DialogAction pos, String negText,
+                                   DialogAction neg, boolean danger) {
+        LinearLayout card = dialogCard();
+        if (title != null && !title.isEmpty()) {
+            card.addView(dialogTitle(title), margins(
+                    lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
+        }
+        TextView body = tv(message == null ? "" : message, 16, textC(), false);
+        body.setLineSpacing(0, 1.35f);
+        card.addView(body);
+        Dialog dlg = createStyledDialog(card, 0.88f, true);
+        card.addView(dialogButtonRow(dlg, negText, neg, posText, pos, danger),
+                margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 32, 0, 0));
+        dlg.show();
+    }
+
+    private void showInfoDialog(String title, String message) {
+        showMessageDialog(title, message, t("ok"), null, null, null, false);
     }
 
     private SharedPreferences prefs() { return getSharedPreferences("tasks", MODE_PRIVATE); }
@@ -685,10 +801,10 @@ public class MainActivity extends Activity {
         clockCard.setOrientation(LinearLayout.VERTICAL);
         clockCard.setGravity(Gravity.CENTER_HORIZONTAL);
         clockCard.setBackground(bg(accentSoft(), 36));
-        clockCard.setPadding(40, 36, 40, 36);
-        final TextView clockDate = tv("", 17, mutedC(), true);
+        clockCard.setPadding(20, 18, 20, 18);
+        final TextView clockDate = tv("", 15, mutedC(), true);
         clockDate.setGravity(Gravity.CENTER);
-        final TextView clockTime = tv("", 56, accent(), true);
+        final TextView clockTime = tv("", 36, accent(), true);
         clockTime.setGravity(Gravity.CENTER);
         clockTime.setSingleLine(true);
         clockCard.addView(clockDate);
@@ -744,7 +860,12 @@ public class MainActivity extends Activity {
         compoundIcon(calBtn, R.drawable.ic_calendar, textC());
         root.addView(calBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
-        CalendarView cal = new CalendarView(this);
+        // CalendarView colours come from the theme (always light here), so
+        // wrap it in a dark/light theme using textC()/mutedC() colours;
+        // otherwise month/weekday/date text is unreadable in dark mode.
+        CalendarView cal = new CalendarView(new ContextThemeWrapper(this,
+                dark ? R.style.TasksCalendarDark : R.style.TasksCalendarLight));
+        cal.setBackgroundColor(Color.TRANSPARENT);
         cal.setVisibility(View.GONE);
         cal.setOnDateChangeListener((view, year, month, day) -> {
             Calendar c = Calendar.getInstance();
@@ -757,10 +878,8 @@ public class MainActivity extends Activity {
                     sb.append(task.done ? "✓ " : "• ").append(task.title).append("\n");
                 }
             }
-            new AlertDialog.Builder(this)
-                    .setTitle(year + "/" + (month + 1) + "/" + day)
-                    .setMessage(sb.length() == 0 ? t("empty") : sb.toString().trim())
-                    .setPositiveButton(t("ok"), null).show();
+            showInfoDialog(year + "/" + (month + 1) + "/" + day,
+                    sb.length() == 0 ? t("empty") : sb.toString().trim());
         });
         root.addView(cal);
         calBtn.setOnClickListener(v ->
@@ -792,76 +911,133 @@ public class MainActivity extends Activity {
         hsv.addView(chipRow);
         root.addView(hsv);
 
-        // add card
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(bg(cardC(), 24));
-        card.setPadding(40, 32, 40, 40);
-        root.addView(card, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 16));
-
-        EditText input = new EditText(this);
-        input.setHint(t("addhint"));
-        input.setTextColor(textC());
-        input.setHintTextColor(mutedC());
-        card.addView(input);
-
-        LinearLayout spRow = new LinearLayout(this);
-        spRow.setOrientation(LinearLayout.HORIZONTAL);
-        Chooser catSp = catChooser(0);
-        Chooser priSp = priChooser(1);
-        Chooser repSp = repChooser(0);
-        spRow.addView(catSp.view, margins(lp(0, 112, 1), 0, 0, 8, 0));
-        spRow.addView(priSp.view, margins(lp(0, 112, 1), 8, 0, 8, 0));
-        spRow.addView(repSp.view, margins(lp(0, 112, 1), 8, 0, 0, 0));
-        card.addView(spRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 16));
-
-        TextView dateBtn = tv(pickedDue > 0 ? "" + fmt(pickedDue) : t("pickdate"), 15, textC(), false);
-        dateBtn.setBackground(bg(chipC(), 28));
-        dateBtn.setPadding(36, 0, 36, 0);
-        dateBtn.setMinimumHeight(112);
-        dateBtn.setGravity(Gravity.CENTER_VERTICAL);
-        compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
-        dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
-            pickedDue = ms;
-            dateBtn.setText("" + fmt(ms));
-        }));
-        card.addView(dateBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
-
-        Button add = new Button(this);
-        add.setText(t("add"));
-        add.setTextColor(Color.WHITE);
-        add.setBackground(bg(accent(), 40));
-        add.setPadding(48, 28, 48, 28);
-        compoundIcon(add, R.drawable.ic_plus, Color.WHITE);
-        add.setOnClickListener(v -> {
-            String text = input.getText().toString().trim();
-            if (text.isEmpty()) return;
-            Task task = parseNatural(text);
-            // explicit spinner choices win when user changed them from defaults
-            if (catSp.selected != 0) task.cat = catSp.selected;
-            task.pri = Math.max(task.pri, priSp.selected == 1 ? task.pri
-                    : priSp.selected);
-            if (repSp.selected != 0) task.repeat = repSp.selected;
-            if (pickedDue > 0) task.due = pickedDue;
-            tasks.add(0, task);
-            pickedDue = 0;
-            save();
-            scheduleReminder(task);
-            build();
-        });
-        card.addView(add);
-
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
 
         addBottomNav();
+        addFab();
 
         setContentView(rootFrame);
         refreshList();
+    }
+
+
+    /** Floating + button (bottom-right, above the nav bar): opens add-task dialog. */
+    private void addFab() {
+        ImageView fab = icon(R.drawable.ic_plus, 84, Color.WHITE);
+        fab.setBackground(bg(accent(), 999));
+        fab.setPadding(42, 42, 42, 42);
+        fab.setElevation(24f);
+        fab.setClickable(true);
+        fab.setFocusable(true);
+        fab.setContentDescription(t("add"));
+        fab.setOnClickListener(v -> showTaskDialog(null));
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(168, 168);
+        fabLp.gravity = Gravity.BOTTOM | Gravity.END;
+        fabLp.setMargins(0, 0, 56, 272);
+        rootFrame.addView(fab, fabLp);
+    }
+
+    private void editTask(final Task task) { showTaskDialog(task); }
+
+    /**
+     * Add (task == null) / edit task in a rounded themed card dialog, so the
+     * background follows dark mode and theme instead of the white system
+     * dialog (flashbang in dark theme).
+     */
+    private void showTaskDialog(final Task task) {
+        final boolean isNew = task == null;
+        LinearLayout box = dialogCard();
+
+        TextView title = dialogTitle(isNew ? t("add") : t("edit"));
+        box.addView(title, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
+
+        EditText titleIn = new EditText(this);
+        if (isNew) titleIn.setHint(t("addhint"));
+        else titleIn.setText(task.title);
+        titleIn.setTextColor(textC());
+        titleIn.setHintTextColor(mutedC());
+        titleIn.setBackground(bg(chipC(), 24));
+        titleIn.setPadding(32, 28, 32, 28);
+        box.addView(titleIn);
+
+        EditText subIn = null;
+        if (!isNew) {
+            subIn = new EditText(this);
+            subIn.setHint(t("subhint"));
+            subIn.setText(task.sub);
+            subIn.setMinLines(2);
+            subIn.setTextColor(textC());
+            subIn.setHintTextColor(mutedC());
+            subIn.setBackground(bg(chipC(), 24));
+            subIn.setPadding(32, 28, 32, 28);
+            box.addView(subIn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 0));
+        }
+
+        Chooser catSp = catChooser(isNew ? 0 : task.cat);
+        Chooser priSp = priChooser(isNew ? 1 : task.pri);
+        Chooser repSp = repChooser(isNew ? 0 : task.repeat);
+        box.addView(catSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 12));
+        box.addView(priSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
+        box.addView(repSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
+
+        final long[] dueHolder = {isNew ? 0 : task.due};
+        TextView dateBtn = tv(dueHolder[0] > 0 ? "" + fmt(dueHolder[0]) : t("pickdate"),
+                15, textC(), false);
+        dateBtn.setBackground(bg(chipC(), 28));
+        dateBtn.setPadding(36, 0, 36, 0);
+        dateBtn.setMinimumHeight(112);
+        dateBtn.setGravity(Gravity.CENTER_VERTICAL);
+        compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
+        dateBtn.setOnClickListener(v -> pickDateTime(dueHolder[0], ms -> {
+            dueHolder[0] = ms;
+            dateBtn.setText("" + fmt(ms));
+        }));
+        box.addView(dateBtn);
+
+        final EditText subRef = subIn;
+        final Dialog dlg = createStyledDialog(box, 0.9f, true);
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = dialogButton(t("cancel"), false);
+        cancel.setOnClickListener(v -> dlg.dismiss());
+        btnRow.addView(cancel, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, 10, 0));
+        Button ok = dialogButton(isNew ? t("add") : t("save"), true);
+        if (isNew) compoundIcon(ok, R.drawable.ic_plus, Color.WHITE);
+        ok.setOnClickListener(v -> {
+            String text = titleIn.getText().toString().trim();
+            if (text.isEmpty()) return;
+            if (isNew) {
+                // no local natural-language parsing: title as typed,
+                // category/priority/repeat from choosers, date from picker
+                Task nt = new Task(text, catSp.selected, priSp.selected,
+                        dueHolder[0], false, repSp.selected, "");
+                tasks.add(0, nt);
+                save();
+                scheduleReminder(nt);
+            } else {
+                task.title = text;
+                if (subRef != null) task.sub = subRef.getText().toString();
+                task.cat = catSp.selected;
+                task.pri = priSp.selected;
+                task.repeat = repSp.selected;
+                task.due = dueHolder[0];
+                save();
+                scheduleReminder(task);
+            }
+            dlg.dismiss();
+            refreshList();
+        });
+        btnRow.addView(ok, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
+        box.addView(btnRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
+        dlg.show();
     }
 
     private void addBottomNav() {
@@ -915,6 +1091,7 @@ public class MainActivity extends Activity {
         final String[] items;
         final int[] icons;
         int selected;
+        Runnable onSelected;
 
         Chooser(String title, String[] items, int[] icons, int initial) {
             this.title = title;
@@ -953,6 +1130,7 @@ public class MainActivity extends Activity {
             leadIcon.setImageResource(icons[idx]);
             leadIcon.setColorFilter(accent(), PorterDuff.Mode.SRC_IN);
             morphPop(leadIcon);
+            if (onSelected != null) onSelected.run();
         }
     }
 
@@ -976,13 +1154,11 @@ public class MainActivity extends Activity {
     }
 
     private void showChooser(final Chooser ch) {
-        final Dialog dlg = new Dialog(this);
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(bg(cardC(), 48));
+        LinearLayout card = dialogCard();
         card.setPadding(40, 40, 40, 32);
-        TextView title = tv(ch.title, 19, textC(), true);
-        title.setGravity(Gravity.CENTER);
+        final Dialog dlg = createStyledDialog(card, 0.86f, true);
+        TextView title = dialogTitle(ch.title);
+        title.setTextSize(19);
         card.addView(title, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
         for (int i = 0; i < ch.items.length; i++) {
@@ -1013,13 +1189,6 @@ public class MainActivity extends Activity {
             card.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 14));
         }
-        dlg.setContentView(card);
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawable(
-                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.86f);
-            dlg.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
         dlg.show();
     }
 
@@ -1029,17 +1198,207 @@ public class MainActivity extends Activity {
 
     private interface DateCallback { void onPicked(long ms); }
 
-    private void pickDateTime(DateCallback cb) {
-        Calendar now = Calendar.getInstance();
-        new DatePickerDialog(this, (view, year, month, day) -> {
-            new TimePickerDialog(this, (v2, hour, minute) -> {
-                Calendar c = Calendar.getInstance();
-                c.set(year, month, day, hour, minute, 0);
-                c.set(Calendar.MILLISECOND, 0);
-                cb.onPicked(c.getTimeInMillis());
-            }, 9, 0, true).show();
-        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH),
-                now.get(Calendar.DAY_OF_MONTH)).show();
+    /**
+     * Rounded themed date + time picker in the app UI style (custom month
+     * grid with accent selection circle + time steppers), replacing the
+     * system date/time pickers. initialMs <= 0 starts at
+     * today 09:00, matching the old default.
+     */
+    private void pickDateTime(long initialMs, final DateCallback cb) {
+        final Calendar sel = Calendar.getInstance();
+        if (initialMs > 0) sel.setTimeInMillis(initialMs);
+        else {
+            sel.set(Calendar.HOUR_OF_DAY, 9);
+            sel.set(Calendar.MINUTE, 0);
+        }
+        sel.set(Calendar.SECOND, 0);
+        sel.set(Calendar.MILLISECOND, 0);
+        final Calendar visible = (Calendar) sel.clone();
+        visible.set(Calendar.DAY_OF_MONTH, 1);
+        final int[] hour = {sel.get(Calendar.HOUR_OF_DAY)};
+        final int[] minute = {sel.get(Calendar.MINUTE)};
+
+        LinearLayout card = dialogCard();
+        card.setPadding(40, 40, 40, 32);
+        card.addView(dialogTitle(t("pickdate")), margins(
+                lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+
+        // month header: prev / label / next
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView prevBtn = icon(R.drawable.ic_chevron_left, 56, textC());
+        prevBtn.setBackground(bg(chipC(), 999));
+        prevBtn.setPadding(16, 16, 16, 16);
+        prevBtn.setClickable(true);
+        prevBtn.setFocusable(true);
+        final TextView monthLabel = tv("", 18, textC(), true);
+        monthLabel.setGravity(Gravity.CENTER);
+        ImageView nextBtn = icon(R.drawable.ic_chevron_right, 56, textC());
+        nextBtn.setBackground(bg(chipC(), 999));
+        nextBtn.setPadding(16, 16, 16, 16);
+        nextBtn.setClickable(true);
+        nextBtn.setFocusable(true);
+        head.addView(prevBtn, lp(88, 88, 0));
+        head.addView(monthLabel, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(nextBtn, lp(88, 88, 0));
+        card.addView(head, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
+
+        final LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        card.addView(grid);
+
+        final String[][] weekdays = {
+                {"日", "一", "二", "三", "四", "五", "六"},
+                {"日", "一", "二", "三", "四", "五", "六"},
+                {"日", "一", "二", "三", "四", "五", "六"},
+                {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"},
+                {"日", "月", "火", "水", "木", "金", "土"},
+                {"일", "월", "화", "수", "목", "금", "토"},
+                {"Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"}};
+        final Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = () -> {
+            String pat = (lang == 3 || lang == 6) ? "MMMM yyyy"
+                    : (lang == 5 ? "yyyy년 M월" : "yyyy年M月");
+            monthLabel.setText(new SimpleDateFormat(pat, LANG_LOCALES[lang])
+                    .format(visible.getTime()));
+            grid.removeAllViews();
+            LinearLayout weekRow = new LinearLayout(this);
+            weekRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < 7; i++) {
+                TextView wd = tv(weekdays[lang][i], 13, mutedC(), true);
+                wd.setGravity(Gravity.CENTER);
+                wd.setPadding(0, 8, 0, 8);
+                weekRow.addView(wd, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            }
+            grid.addView(weekRow);
+            Calendar today = Calendar.getInstance();
+            int blanks = visible.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY;
+            int days = visible.getActualMaximum(Calendar.DAY_OF_MONTH);
+            int cells = ((blanks + days + 6) / 7) * 7;
+            for (int r = 0; r < cells / 7; r++) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int col = 0; col < 7; col++) {
+                    int day = r * 7 + col - blanks + 1;
+                    TextView cell = tv("", 16, textC(), false);
+                    cell.setGravity(Gravity.CENTER);
+                    if (day >= 1 && day <= days) {
+                        cell.setText(String.valueOf(day));
+                        boolean isSel = sel.get(Calendar.YEAR) == visible.get(Calendar.YEAR)
+                                && sel.get(Calendar.MONTH) == visible.get(Calendar.MONTH)
+                                && sel.get(Calendar.DAY_OF_MONTH) == day;
+                        boolean isToday = today.get(Calendar.YEAR) == visible.get(Calendar.YEAR)
+                                && today.get(Calendar.MONTH) == visible.get(Calendar.MONTH)
+                                && today.get(Calendar.DAY_OF_MONTH) == day;
+                        if (isSel) {
+                            cell.setBackground(bg(accent(), 999));
+                            cell.setTextColor(Color.WHITE);
+                            cell.setTypeface(Typeface.DEFAULT_BOLD);
+                        } else if (isToday) {
+                            cell.setBackground(bg(accentSoft(), 999));
+                            cell.setTextColor(accent());
+                            cell.setTypeface(Typeface.DEFAULT_BOLD);
+                        }
+                        final int pickedDay = day;
+                        cell.setClickable(true);
+                        cell.setFocusable(true);
+                        cell.setOnClickListener(v -> {
+                            sel.set(visible.get(Calendar.YEAR),
+                                    visible.get(Calendar.MONTH), pickedDay);
+                            renderRef[0].run();
+                        });
+                    }
+                    row.addView(cell, lp(0, 92, 1));
+                }
+                grid.addView(row);
+            }
+        };
+        prevBtn.setOnClickListener(v -> {
+            visible.add(Calendar.MONTH, -1);
+            renderRef[0].run();
+        });
+        nextBtn.setOnClickListener(v -> {
+            visible.add(Calendar.MONTH, 1);
+            renderRef[0].run();
+        });
+        renderRef[0].run();
+
+        // time steppers: [-] HH [+] : [-] mm [+]
+        final TextView timeLabel = tv("", 28, accent(), true);
+        timeLabel.setGravity(Gravity.CENTER);
+        final Runnable updateTime = () -> timeLabel.setText(
+                String.format(Locale.ROOT, "%02d:%02d", hour[0], minute[0]));
+        LinearLayout timeRow = new LinearLayout(this);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button hourMinus = dialogButton("−", false);
+        Button hourPlus = dialogButton("+", false);
+        Button minMinus = dialogButton("−", false);
+        Button minPlus = dialogButton("+", false);
+        for (Button b : new Button[]{hourMinus, hourPlus, minMinus, minPlus}) {
+            b.setPadding(0, 12, 0, 12);
+            b.setMinimumHeight(88);
+            b.setTextSize(18);
+        }
+        hourMinus.setOnClickListener(v -> {
+            hour[0] = (hour[0] + 23) % 24; updateTime.run();
+        });
+        hourPlus.setOnClickListener(v -> {
+            hour[0] = (hour[0] + 1) % 24; updateTime.run();
+        });
+        minMinus.setOnClickListener(v -> {
+            minute[0] = (minute[0] + 55) % 60; updateTime.run();
+        });
+        minPlus.setOnClickListener(v -> {
+            minute[0] = (minute[0] + 5) % 60; updateTime.run();
+        });
+        timeRow.addView(hourMinus, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        timeRow.addView(hourPlus, margins(
+                lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 10, 0));
+        timeRow.addView(timeLabel, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2));
+        timeRow.addView(minMinus, margins(
+                lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 10, 0));
+        timeRow.addView(minPlus, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        card.addView(timeRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 20, 0, 0));
+        updateTime.run();
+
+        // quick time chips
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setGravity(Gravity.CENTER);
+        for (final int qh : new int[]{9, 12, 18, 21}) {
+            TextView chip = tv(String.format(Locale.ROOT, "%02d:00", qh),
+                    14, textC(), true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(bg(chipC(), 999));
+            chip.setPadding(28, 16, 28, 16);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setOnClickListener(v -> {
+                hour[0] = qh; minute[0] = 0; updateTime.run();
+            });
+            chipRow.addView(chip, margins(
+                    lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 0), 6, 0, 6, 0));
+        }
+        card.addView(chipRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 18, 0, 0));
+
+        Dialog dlg = createStyledDialog(card, 0.92f, true);
+        card.addView(dialogButtonRow(dlg, t("cancel"), null, t("save"), () -> {
+            Calendar c = (Calendar) sel.clone();
+            c.set(Calendar.HOUR_OF_DAY, hour[0]);
+            c.set(Calendar.MINUTE, minute[0]);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            cb.onPicked(c.getTimeInMillis());
+        }, false), margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
+        dlg.show();
     }
 
     private void refreshList() {
@@ -1154,15 +1513,12 @@ public class MainActivity extends Activity {
 
         ImageView delBtn = icon(R.drawable.ic_trash, 72, mutedC());
         delBtn.setPadding(16, 16, 16, 16);
-        delBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle(t("delete"))
-                .setMessage(t("deleteask") + "\n" + task.title)
-                .setPositiveButton(t("delete"), (d, w) -> {
+        delBtn.setOnClickListener(v -> showMessageDialog(t("delete"),
+                t("deleteask") + "\n" + task.title, t("delete"), () -> {
                     tasks.remove(task);
                     save();
                     refreshList();
-                })
-                .setNegativeButton(t("cancel"), null).show());
+                }, t("cancel"), null, true));
         item.addView(delBtn);
 
         LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1170,113 +1526,6 @@ public class MainActivity extends Activity {
         p.setMargins(0, 0, 0, 16);
         item.setLayoutParams(p);
         return item;
-    }
-
-    private void editTask(final Task task) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(56, 32, 56, 8);
-        EditText titleIn = new EditText(this);
-        titleIn.setText(task.title);
-        titleIn.setTextColor(textC());
-        box.addView(titleIn);
-        EditText subIn = new EditText(this);
-        subIn.setHint(t("subhint"));
-        subIn.setText(task.sub);
-        subIn.setMinLines(2);
-        subIn.setTextColor(textC());
-        subIn.setHintTextColor(mutedC());
-        box.addView(subIn);
-        Chooser catSp = catChooser(task.cat);
-        Chooser priSp = priChooser(task.pri);
-        Chooser repSp = repChooser(task.repeat);
-        box.addView(catSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 12, 0, 12));
-        box.addView(priSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
-        box.addView(repSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
-        final long[] dueHolder = {task.due};
-        TextView dateBtn = tv(task.due > 0 ? "" + fmt(task.due) : t("pickdate"), 15, textC(), false);
-        dateBtn.setPadding(24, 24, 24, 24);
-        compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
-        dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
-            dueHolder[0] = ms;
-            dateBtn.setText("" + fmt(ms));
-        }));
-        box.addView(dateBtn);
-        new AlertDialog.Builder(this)
-                .setTitle(t("edit"))
-                .setView(box)
-                .setPositiveButton(t("save"), (d, w) -> {
-                    String nt = titleIn.getText().toString().trim();
-                    if (!nt.isEmpty()) task.title = nt;
-                    task.sub = subIn.getText().toString();
-                    task.cat = catSp.selected;
-                    task.pri = priSp.selected;
-                    task.repeat = repSp.selected;
-                    task.due = dueHolder[0];
-                    save();
-                    scheduleReminder(task);
-                    refreshList();
-                })
-                .setNegativeButton(t("cancel"), null).show();
-    }
-
-    // ---------- natural language quick add ----------
-    private Task parseNatural(String raw) {
-        String text = raw.trim();
-        String low = text.toLowerCase(Locale.ROOT);
-        Calendar c = Calendar.getInstance();
-        c.set(Calendar.HOUR_OF_DAY, 9);
-        c.set(Calendar.MINUTE, 0);
-        c.set(Calendar.SECOND, 0);
-        c.set(Calendar.MILLISECOND, 0);
-        boolean hasDate = false;
-        if (text.contains("後天") || text.contains("后天") || low.contains("day after tomorrow")) {
-            c.add(Calendar.DAY_OF_YEAR, 2); hasDate = true;
-        } else if (text.contains("明天") || low.contains("tomorrow")
-                || text.contains("明日") || text.contains("내일") || low.contains("mañana")) {
-            c.add(Calendar.DAY_OF_YEAR, 1); hasDate = true;
-        } else if (text.contains("今天") || low.contains("today") || text.contains("今日")
-                || text.contains("오늘") || low.contains("hoy")) {
-            hasDate = true;
-        }
-        Matcher hm = Pattern.compile("(\\d{1,2})\\s*(點|点|時|时|:00|am|pm)").matcher(low);
-        if (hm.find()) {
-            int hour = Integer.parseInt(hm.group(1));
-            if ("pm".equals(hm.group(2)) && hour < 12) hour += 12;
-            if (hour >= 0 && hour <= 23) {
-                c.set(Calendar.HOUR_OF_DAY, hour);
-                hasDate = true;
-            }
-        }
-        if ((text.contains("下午") || text.contains("晚上")) && c.get(Calendar.HOUR_OF_DAY) < 12) {
-            c.add(Calendar.HOUR_OF_DAY, 12);
-        }
-        int cat = 0;
-        if (containsAny(text, "開會", "开会", "會議", "会议", "工作", "報告", "报告")
-                || containsAny(low, "meeting", "work", "report")) cat = 1;
-        else if (containsAny(text, "買", "买", "購物", "购物", "超市", "牛奶")
-                || containsAny(low, "buy", "shop", "milk")) cat = 2;
-        else if (containsAny(text, "讀", "读", "學習", "学习", "英文", "考試", "考试", "作業", "作业")
-                || containsAny(low, "study", "read", "exam")) cat = 3;
-        int pri = 1;
-        if (containsAny(text, "緊急", "紧急", "重要", "急")
-                || containsAny(low, "urgent", "important")) pri = 2;
-        int repeat = 0;
-        if (text.contains("每天") || low.contains("daily") || low.contains("every day")) repeat = 1;
-        else if (text.contains("每週") || text.contains("每周") || low.contains("weekly")) repeat = 2;
-        else if (text.contains("每月") || low.contains("monthly")) repeat = 3;
-        if (repeat > 0) hasDate = true;
-        String title = text
-                .replaceAll("明天|後天|后天|今天|明日|今日|내일|오늘", "")
-                .replaceAll("(?i)tomorrow|today|day after tomorrow|mañana|hoy", "")
-                .replaceAll("\\d{1,2}\\s*(點|点|時|时|:00|am|pm)", "")
-                .replaceAll("每天|每週|每周|每月", "")
-                .trim();
-        if (title.isEmpty()) title = text;
-        return new Task(title, cat, pri, hasDate ? c.getTimeInMillis() : 0, false, repeat, "");
     }
 
     private boolean containsAny(String s, String... keys) {
@@ -1594,13 +1843,10 @@ public class MainActivity extends Activity {
                     } else if (url.isEmpty()) {
                         Toast.makeText(this, t("noapk"), Toast.LENGTH_LONG).show();
                     } else {
-                        new AlertDialog.Builder(this)
-                                .setTitle(String.format(t("updateavail"), tag))
-                                .setMessage(String.format(t("updatebody"), current, tag))
-                                .setPositiveButton(t("downloadinstall"),
-                                        (d, w) -> downloadUpdate(url, tag))
-                                .setNegativeButton(t("cancel"), null)
-                                .show();
+                        showMessageDialog(String.format(t("updateavail"), tag),
+                                String.format(t("updatebody"), current, tag),
+                                t("downloadinstall"), () -> downloadUpdate(url, tag),
+                                t("cancel"), null, false);
                     }
                 });
             } catch (Exception e) {
@@ -1612,23 +1858,24 @@ public class MainActivity extends Activity {
 
     private void downloadUpdate(final String url, final String tag) {
         // Progress dialog so the user can see the background download working.
-        final AlertDialog progressDlg;
+        final Dialog progressDlg;
         final TextView progressText;
         final ProgressBar progressBar;
         try {
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(64, 48, 64, 48);
-            progressText = tv(String.format(t("downloadprogress"), 0), 16, textC(), false);
+            LinearLayout box = dialogCard();
+            progressText = tv(String.format(t("downloadprogress"), 0), 16, textC(), true);
+            progressText.setGravity(Gravity.CENTER);
             box.addView(progressText);
             progressBar = new ProgressBar(this, null,
                     android.R.attr.progressBarStyleHorizontal);
             progressBar.setMax(100);
             progressBar.setProgress(0);
+            progressBar.setProgressTintList(ColorStateList.valueOf(accent()));
+            progressBar.setProgressBackgroundTintList(
+                    ColorStateList.valueOf(chipC()));
             box.addView(progressBar, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 32, 0, 0));
-            progressDlg = new AlertDialog.Builder(this)
-                    .setView(box).setCancelable(false).create();
+            progressDlg = createStyledDialog(box, 0.86f, false);
             progressDlg.show();
         } catch (Exception e) {
             Toast.makeText(this, t("downloading"), Toast.LENGTH_LONG).show();
@@ -1639,7 +1886,7 @@ public class MainActivity extends Activity {
     }
 
     private void startDownload(final String url, final String tag,
-                               final AlertDialog progressDlg,
+                               final Dialog progressDlg,
                                final TextView progressText,
                                final ProgressBar progressBar) {
         new Thread(() -> {
@@ -1725,8 +1972,7 @@ public class MainActivity extends Activity {
 
     private void showError(String msg) {
         try {
-            new AlertDialog.Builder(this).setMessage(msg)
-                    .setPositiveButton(t("ok"), null).show();
+            showMessageDialog(null, msg, t("ok"), null, null, null, false);
         } catch (Exception e) {
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         }
@@ -1741,9 +1987,7 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 26
                     && !getPackageManager().canRequestPackageInstalls()) {
                 pendingUpdateApk = apk;
-                new AlertDialog.Builder(this)
-                        .setMessage(t("installperm"))
-                        .setPositiveButton(t("ok"), (d, w) -> {
+                showMessageDialog(null, t("installperm"), t("ok"), () -> {
                             try {
                                 startActivity(new Intent(
                                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -1752,9 +1996,7 @@ public class MainActivity extends Activity {
                                 showError(String.format(t("installfail"),
                                         String.valueOf(e.getMessage())));
                             }
-                        })
-                        .setNegativeButton(t("cancel"), (d, w) -> pendingUpdateApk = null)
-                        .show();
+                        }, t("cancel"), () -> pendingUpdateApk = null, false);
                 return;
             }
             Uri uri = FileProvider.getUriForFile(this,
@@ -1801,6 +2043,7 @@ public class MainActivity extends Activity {
 
     private Button pageButton(String text, boolean primary) {
         Button b = new Button(this);
+        b.setAllCaps(false);
         b.setText(text);
         b.setTextColor(primary ? Color.WHITE : textC());
         b.setBackground(bg(primary ? accent() : chipC(), 48));
@@ -1809,8 +2052,7 @@ public class MainActivity extends Activity {
     }
 
     private void aboutPage() {
-        final Dialog dlg = new Dialog(this,
-                android.R.style.Theme_Material_Light_NoActionBar);
+        final Dialog dlg = fullPageDialog();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1931,8 +2173,7 @@ public class MainActivity extends Activity {
     }
 
     private void changelogPage() {
-        final Dialog dlg = new Dialog(this,
-                android.R.style.Theme_Material_Light_NoActionBar);
+        final Dialog dlg = fullPageDialog();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(72, 84, 72, 72);
@@ -1964,8 +2205,7 @@ public class MainActivity extends Activity {
     }
 
     private void legalPage(boolean privacy) {
-        final Dialog dlg = new Dialog(this,
-                android.R.style.Theme_Material_Light_NoActionBar);
+        final Dialog dlg = fullPageDialog();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(72, 84, 72, 72);
@@ -1998,33 +2238,69 @@ public class MainActivity extends Activity {
         }
     }
 
+    private interface PickCallback {
+        void onPick(int idx);
+    }
+
+    // Same rounded themed card as the category/priority/repeat choosers,
+    // so language and theme picking does not fall back to the white
+    // square system dialog.
+    private void showPickDialog(String title, String[] items, int selected,
+                                final PickCallback cb) {
+        LinearLayout card = dialogCard();
+        card.setPadding(40, 40, 40, 32);
+        final Dialog dlg = createStyledDialog(card, 0.86f, true);
+        TextView titleView = dialogTitle(title);
+        titleView.setTextSize(19);
+        card.addView(titleView, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            boolean sel = idx == selected;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(bg(sel ? accentSoft() : (dark ? 0xFF3C4043 : 0xFFF1F3F4), 32));
+            row.setPadding(32, 26, 32, 26);
+            row.setClickable(true);
+            row.setFocusable(true);
+            TextView name = tv(items[idx], 16, sel ? accent() : textC(), sel);
+            row.addView(name, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (sel) row.addView(icon(R.drawable.ic_check, 60, accent()));
+            row.setOnClickListener(v -> {
+                dlg.dismiss();
+                cb.onPick(idx);
+            });
+            card.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 14));
+        }
+        dlg.show();
+    }
+
     private void themeDialog() {
         String[] items = new String[THEME_ACCENTS.length];
         for (int i = 0; i < items.length; i++) {
             items[i] = THEME_DOTS[i] + " " + t("theme" + i)
                     + (i == themeIdx ? " ✓" + t("current") : "");
         }
-        new AlertDialog.Builder(this)
-                .setTitle(t("themeopt"))
-                .setItems(items, (d, w) -> {
-                    themeIdx = w;
-                    prefs().edit().putInt("themeIdx", themeIdx).apply();
-                    build();
-                })
-                .setNegativeButton(t("cancel"), null).show();
+        showPickDialog(t("themeopt"), items, themeIdx, w -> {
+            themeIdx = w;
+            prefs().edit().putInt("themeIdx", themeIdx).apply();
+            build();
+        });
     }
 
     private void languageDialog() {
         String[] items = new String[LANG_NAMES.length];
+        int selectedPos = 0;
         for (int pos = 0; pos < LANG_ORDER.length; pos++) {
             int i = LANG_ORDER[pos];
+            if (i == lang) selectedPos = pos;
             items[pos] = LANG_FLAGS[i] + (i == lang ? " ✓ " : " ") + LANG_NAMES[i]
                     + (i == lang ? t("current") : "");
         }
-        new AlertDialog.Builder(this)
-                .setTitle(t("setlang"))
-                .setItems(items, (d, w) -> setLanguage(LANG_ORDER[w]))
-                .setNegativeButton(t("cancel"), null).show();
+        showPickDialog(t("setlang"), items, selectedPos,
+                w -> setLanguage(LANG_ORDER[w]));
     }
 
     private void setLanguage(int idx) {
@@ -2046,17 +2322,13 @@ public class MainActivity extends Activity {
             else if (task.due > 0 && task.due < todayStart) overdue++;
         }
         int pct = tasks.isEmpty() ? 0 : done * 100 / tasks.size();
-        new AlertDialog.Builder(this)
-                .setTitle(t("statstitle"))
-                .setMessage(String.format(t("statsbody"),
-                        tasks.size(), done, pct, dueToday, overdue))
-                .setPositiveButton(t("ok"), null).show();
+        showInfoDialog(t("statstitle"), String.format(t("statsbody"),
+                tasks.size(), done, pct, dueToday, overdue));
     }
 
     // ---------- onboarding: language -> add -> bottom bar -> done ----------
     private void onboarding() {
-        final Dialog dlg = new Dialog(this,
-                android.R.style.Theme_Material_Light_NoActionBar);
+        final Dialog dlg = fullPageDialog();
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -2176,6 +2448,9 @@ public class MainActivity extends Activity {
         page.addView(legalBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
 
+        prev.setAllCaps(false);
+        prev.setTextColor(textC());
+        prev.setBackground(bg(chipC(), 48));
         prev.setPadding(0, 24, 0, 24);
         prev.setOnClickListener(v -> {
             if (step[0] > 0) { step[0]--; render.run(); }
@@ -2183,6 +2458,7 @@ public class MainActivity extends Activity {
         page.addView(prev, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 16));
 
+        next.setAllCaps(false);
         next.setTextColor(Color.WHITE);
         next.setBackground(bg(accent(), 48));
         next.setPadding(0, 30, 0, 30);
@@ -2217,9 +2493,10 @@ public class MainActivity extends Activity {
 
     // ---------- AI chat ----------
     private void keyDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(56, 32, 56, 8);
+        LinearLayout box = dialogCard();
+        box.addView(dialogTitle(t("keytitle")), margins(
+                lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
         final String[] providers = {"deepseek", "openai", "gemini"};
         String savedProvider = prefs().getString("provider", "deepseek");
         int savedIdx = 0;
@@ -2235,24 +2512,28 @@ public class MainActivity extends Activity {
         keyIn.setText(prefs().getString(savedProvider + "key", ""));
         keyIn.setTextColor(textC());
         keyIn.setHintTextColor(mutedC());
+        keyIn.setBackground(bg(chipC(), 24));
+        keyIn.setPadding(32, 28, 32, 28);
+        keyIn.setSingleLine(true);
+        // Switching provider loads that provider's own saved key.
+        providerSp.onSelected = () -> keyIn.setText(
+                prefs().getString(providers[providerSp.selected] + "key", ""));
         box.addView(keyIn);
-        new AlertDialog.Builder(this)
-                .setTitle(t("keytitle"))
-                .setView(box)
-                .setPositiveButton(t("save"), (d, w) -> {
+        Dialog dlg = createStyledDialog(box, 0.9f, true);
+        box.addView(dialogButtonRow(dlg, t("cancel"), null, t("save"), () -> {
                     String provider = providers[providerSp.selected];
                     prefs().edit()
                             .putString("provider", provider)
                             .putString(provider + "key", keyIn.getText().toString().trim())
                             .apply();
                     Toast.makeText(this, t("keysaved"), Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(t("cancel"), null).show();
+                }, false), margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
+        dlg.show();
     }
 
     private void aiPage() {
-        final Dialog dlg = new Dialog(this,
-                android.R.style.Theme_Material_Light_NoActionBar);
+        final Dialog dlg = fullPageDialog();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(bgC());
@@ -2288,8 +2569,11 @@ public class MainActivity extends Activity {
         input.setHint(t("aihint"));
         input.setTextColor(textC());
         input.setHintTextColor(mutedC());
+        input.setBackground(bg(chipC(), 28));
+        input.setPadding(32, 24, 32, 24);
         inputRow.addView(input, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button send = new Button(this);
+        send.setAllCaps(false);
         send.setText(t("send"));
         send.setTextColor(Color.WHITE);
         send.setBackground(bg(accent(), 40));
@@ -2349,16 +2633,6 @@ public class MainActivity extends Activity {
     private String localAnswer(String q) {
         String low = q.toLowerCase(Locale.ROOT);
         long todayStart = startOfToday();
-        if (containsAny(q, "明天", "後天", "后天", "開會", "开会")
-                || low.contains("tomorrow") || low.contains("meeting")) {
-            Task task = parseNatural(q);
-            tasks.add(0, task);
-            save();
-            scheduleReminder(task);
-            build();
-            return String.format(t("created"), task.title)
-                    + (task.due > 0 ? " · " + fmt(task.due) : "");
-        }
         if (containsAny(q, "今天", "今日") || low.contains("today")) {
             return listForDay(todayStart);
         }

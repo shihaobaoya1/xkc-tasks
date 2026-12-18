@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CalendarView takes its text colours from the theme, and the app
+         theme is always light, so in dark mode the month / weekday / date
+         text stayed near-black on the dark background. Wrap the calendar
+         in one of these so it uses the app theme text colours
+         (textC / mutedC in MainActivity). -->
+    <style name="TasksCalendarDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:calendarViewStyle">@style/TasksCalendarViewDark</item>
+        <item name="android:textColorPrimary">#FFE8EAED</item>
+        <item name="android:textColorSecondary">#FF9AA0A6</item>
+        <item name="android:colorForeground">#FFE8EAED</item>
+    </style>
+    <style name="TasksCalendarLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:calendarViewStyle">@style/TasksCalendarViewLight</item>
+        <item name="android:textColorPrimary">#FF202124</item>
+        <item name="android:textColorSecondary">#FF5F6368</item>
+        <item name="android:colorForeground">#FF202124</item>
+    </style>
+
+    <style name="TasksCalendarViewDark" parent="@android:style/Widget.Material.CalendarView">
+        <item name="android:background">@android:color/transparent</item>
+        <!-- monthTextAppearance is a private attr; month title colour comes
+             from android:textColorPrimary in TasksCalendarDark above -->
+        <item name="android:weekDayTextAppearance">@style/TasksCalendarWeekDayDark</item>
+        <item name="android:dateTextAppearance">@style/TasksCalendarDateDark</item>
+        <item name="android:focusedMonthDateColor">#FFE8EAED</item>
+        <item name="android:unfocusedMonthDateColor">#FF9AA0A6</item>
+        <item name="android:weekNumberColor">#FF9AA0A6</item>
+        <item name="android:weekSeparatorLineColor">#FF3C4043</item>
+        <item name="android:selectedWeekBackgroundColor">#FF2D2E30</item>
+    </style>
+    <style name="TasksCalendarViewLight" parent="@android:style/Widget.Material.Light.CalendarView">
+        <item name="android:background">@android:color/transparent</item>
+        <!-- monthTextAppearance is a private attr; month title colour comes
+             from android:textColorPrimary in TasksCalendarLight above -->
+        <item name="android:weekDayTextAppearance">@style/TasksCalendarWeekDayLight</item>
+        <item name="android:dateTextAppearance">@style/TasksCalendarDateLight</item>
+        <item name="android:focusedMonthDateColor">#FF202124</item>
+        <item name="android:unfocusedMonthDateColor">#FF5F6368</item>
+        <item name="android:weekNumberColor">#FF5F6368</item>
+        <item name="android:weekSeparatorLineColor">#FFDADCE0</item>
+        <item name="android:selectedWeekBackgroundColor">#FFF1F3F4</item>
+    </style>
+
+    <style name="TasksCalendarWeekDayDark">
+        <item name="android:textColor">#FF9AA0A6</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="TasksCalendarDateDark">
+        <item name="android:textColor">#FFE8EAED</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="TasksCalendarWeekDayLight">
+        <item name="android:textColor">#FF5F6368</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="TasksCalendarDateLight">
+        <item name="android:textColor">#FF202124</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- Unified rounded themed dialogs: transparent floating window, the
+         card itself (cardC) provides the rounded background. -->
+    <style name="TasksDialogDark" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorBackground">@android:color/transparent</item>
+        <item name="android:textColorPrimary">#FFE8EAED</item>
+        <item name="android:textColorSecondary">#FF9AA0A6</item>
+        <item name="android:colorForeground">#FFE8EAED</item>
+    </style>
+    <style name="TasksDialogLight" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorBackground">@android:color/transparent</item>
+        <item name="android:textColorPrimary">#FF202124</item>
+        <item name="android:textColorSecondary">#FF5F6368</item>
+        <item name="android:colorForeground">#FF202124</item>
+    </style>
+    <style name="TasksFullPageDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:textColorPrimary">#FFE8EAED</item>
+        <item name="android:textColorSecondary">#FF9AA0A6</item>
+        <item name="android:colorForeground">#FFE8EAED</item>
+    </style>
+    <style name="TasksFullPageLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:textColorPrimary">#FF202124</item>
+        <item name="android:textColorSecondary">#FF5F6368</item>
+        <item name="android:colorForeground">#FF202124</item>
+    </style>
+</resources>
