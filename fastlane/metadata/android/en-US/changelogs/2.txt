@@ -1,0 +1,1 @@
+Added in-app update check and changelog; settings is now a bottom-menu tab with a waving SVG; fixed the blank area on the About page; completed app icons.
