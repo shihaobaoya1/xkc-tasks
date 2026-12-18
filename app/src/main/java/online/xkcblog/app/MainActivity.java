@@ -28,6 +28,9 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
@@ -43,6 +46,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ProgressBar;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -109,9 +113,9 @@ public class MainActivity extends Activity {
     }
     static {
         put("mytasks", "我的任務", "我的任务", "My Tasks", "マイタスク", "내 작업", "Mis tareas");
-        put("search", "🔍 搜尋任務", "🔍 搜索任务", "🔍 Search tasks", "🔍 タスク検索", "🔍 작업 검색", "🔍 Buscar tareas");
-        put("calview", "📅 日曆檢視（點日期看當天任務）", "📅 日历视图（点日期看当天任务）",
-                "📅 Calendar view (tap a date)", "📅 カレンダー表示", "📅 캘린더 보기", "📅 Vista de calendario");
+        put("search", "搜尋任務", "搜索任务", "Search tasks", "タスク検索", "작업 검색", "Buscar tareas");
+        put("calview", "日曆檢視（點日期看當天任務）", "日历视图（点日期看当天任务）",
+                "Calendar view (tap a date)", "カレンダー表示", "캘린더 보기", "Vista de calendario");
         put("all", "全部", "全部", "All", "すべて", "전체", "Todo");
         put("today", "今天", "今天", "Today", "今日", "오늘", "Hoy");
         put("overdue", "已逾期", "已逾期", "Overdue", "期限切れ", "기한 지남", "Vencido");
@@ -119,8 +123,8 @@ public class MainActivity extends Activity {
         put("addhint", "新增任務… 試試：明天9點開會", "新增任务… 试试：明天9点开会",
                 "Add a task… try: meeting tomorrow 9am", "タスク追加… 例：明日9時会議",
                 "작업 추가… 예: 내일 9시 회의", "Añadir tarea… ej.: reunión mañana 9");
-        put("add", "＋  新增工作", "＋  新增工作", "＋  Add task", "＋  タスク追加", "＋  작업 추가", "＋  Añadir tarea");
-        put("pickdate", "📅 選日期", "📅 选日期", "📅 Pick date", "📅 日付選択", "📅 날짜 선택", "📅 Elegir fecha");
+        put("add", "新增工作", "新增工作", "Add task", "タスク追加", "작업 추가", "Añadir tarea");
+        put("pickdate", "選日期", "选日期", "Pick date", "日付選択", "날짜 선택", "Elegir fecha");
         put("tasks", "任務", "任务", "Tasks", "タスク", "작업", "Tareas");
         put("calendar", "日曆", "日历", "Calendar", "カレンダー", "캘린더", "Calendario");
         put("settings", "設定", "设置", "Settings", "設定", "설정", "Ajustes");
@@ -161,8 +165,8 @@ public class MainActivity extends Activity {
                 "No hay calendario editable. Revisa el permiso.");
         put("calfail", "加入日曆失敗", "加入日历失败", "Failed to add to calendar",
                 "カレンダー追加に失敗", "캘린더 추가 실패", "Error al añadir al calendario");
-        put("aiask", "✦ AI 提問", "✦ AI 提问", "✦ AI Ask", "✦ AI 質問", "✦ AI 질문", "✦ Preguntar a la IA");
-        put("stats", "◔ 統計", "◔ 统计", "◔ Statistics", "◔ 統計", "◔ 통계", "◔ Estadísticas");
+        put("aiask", "AI 提問", "AI 提问", "AI Ask", "AI 質問", "AI 질문", "Preguntar a la IA");
+        put("stats", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
         put("langopt", "語言 Language（六大語言）", "语言 Language（六大语言）",
                 "Language (6 languages)", "言語 Language", "언어 Language", "Idioma Language");
         put("darkopt", "深色模式切換", "深色模式切换", "Dark mode", "ダークモード", "다크 모드", "Modo oscuro");
@@ -184,7 +188,7 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v1.1.1", "版本 v1.1.1", "Version v1.1.1", "バージョン v1.1.1", "버전 v1.1.1", "Versión v1.1.1");
+        put("version", "版本 v1.1.3", "版本 v1.1.3", "Version v1.1.3", "バージョン v1.1.3", "버전 v1.1.3", "Versión v1.1.3");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
                 "作者：XIAO KE CHEN", "제작자: XIAO KE CHEN", "Autor: XIAO KE CHEN");
         put("privacy", "隱私權政策", "隐私政策", "Privacy Policy", "プライバシーポリシー", "개인정보 처리방침", "Política de privacidad");
@@ -241,12 +245,12 @@ public class MainActivity extends Activity {
                 "하단 바: 작업 목록, 캘린더, 설정(AI 질문·통계·언어·다크 모드).",
                 "Barra inferior: Tareas, Calendario y Ajustes (IA, estadísticas, idioma y modo oscuro).");
         put("ob3t", "完成！", "完成！", "All set!", "完了！", "완료!", "¡Listo!");
-        put("ob3b", "你學會了。任務存手機本地，點任務旁的 📆 可加入系統日曆並提前通知。開始使用吧！",
-                "你学会了。任务存手机本地，点任务旁的 📆 可加入系统日历并提前通知。开始使用吧！",
-                "You are ready. Tasks stay on your phone; tap 📆 on a task to add it to your system calendar with a reminder.",
-                "準備完了。タスクは端末に保存され、📆でシステムカレンダーに追加できます。",
-                "준비 완료. 작업은 휴대폰에 저장되고 📆를 누르면 시스템 캘린더에 추가됩니다.",
-                "Listo. Las tareas quedan en tu teléfono; toca 📆 para añadirlas al calendario con aviso.");
+        put("ob3b", "你學會了。任務存手機本地，點任務旁的日曆圖標可加入系統日曆並提前通知。開始使用吧！",
+                "你学会了。任务存手机本地，点任务旁的日历图标可加入系统日历并提前通知。开始使用吧！",
+                "You are ready. Tasks stay on your phone; tap the calendar icon on a task to add it to your system calendar with a reminder.",
+                "準備完了。タスクは端末に保存され、カレンダーアイコンでシステムカレンダーに追加できます。",
+                "준비 완료. 작업은 휴대폰에 저장되고 달력 아이콘을 누르면 시스템 캘린더에 추가됩니다.",
+                "Listo. Las tareas quedan en tu teléfono; toca el icono de calendario para añadirlas al calendario con aviso.");
         put("statstitle", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
         put("statsbody", "總任務 %d 件\n已完成 %d 件（%d%%）\n今天到期 %d 件\n已逾期 %d 件",
                 "总任务 %d 件\n已完成 %d 件（%d%%）\n今天到期 %d 件\n已逾期 %d 件",
@@ -279,8 +283,8 @@ public class MainActivity extends Activity {
                 "タスクを作成：%s", "작업 생성: %s", "Tarea creada: %s");
         put("none", "沒有", "没有", "None", "なし", "없음", "Ninguna");
         put("duelabel", "到期", "到期", "Due", "期限", "마감", "Vence");
-        put("updateopt", "⬆ 檢查更新", "⬆ 检查更新", "⬆ Check for updates",
-                "⬆ 更新を確認", "⬆ 업데이트 확인", "⬆ Buscar actualizaciones");
+        put("updateopt", "檢查更新", "检查更新", "Check for updates",
+                "更新を確認", "업데이트 확인", "Buscar actualizaciones");
         put("checking", "正在檢查更新…", "正在检查更新…", "Checking for updates…",
                 "更新を確認中…", "업데이트 확인 중…", "Buscando actualizaciones…");
         put("uptodate", "已是最新版本（%s）", "已是最新版本（%s）",
@@ -308,20 +312,30 @@ public class MainActivity extends Activity {
                 "最新リリースにAPKがありません。",
                 "최신 릴리스에 APK가 없습니다.",
                 "La última versión no tiene APK para descargar.");
-        put("changelog", "更新日誌", "更新日志", "What's new", "更新履歴", "업데이트 기록", "Novedades");
-        put("changelogbody",
-                "v1.1.1\n• 設定改為底部菜單分頁，直接切換顯示\n• 揮動的 SVG 圖示動畫\n• 新增檢查更新，可在 App 內下載安裝新版\n• 修復關於／教學頁下方大空白\n• 關於頁新增更新日誌，更新時顯示發布說明\n\nv1.0.0\n• 首版發布：離線任務、分類、優先級、子任務、重複任務、搜尋、統計\n• 六大語言、深色模式\n• 加入系統日曆並提醒\n• AI 提問（自備 API Key）",
-                "v1.1.1\n• 设置改为底部菜单分页，直接切换显示\n• 挥动的 SVG 图标动画\n• 新增检查更新，可在 App 内下载安装新版\n• 修复关于／教程页下方大空白\n• 关于页新增更新日志，更新时显示发布说明\n\nv1.0.0\n• 首版发布：离线任务、分类、优先级、子任务、重复任务、搜索、统计\n• 六大语言、深色模式\n• 加入系统日历并提醒\n• AI 提问（自备 API Key）",
-                "v1.1.1\n• Settings is now a bottom-menu tab\n• Waving SVG icon animation\n• In-app update check, download and install\n• Fixed large blank area on About / tutorial pages\n• Changelog on About page; release notes shown when updating\n\nv1.0.0\n• First release: offline tasks, categories, priorities, subtasks, repeating tasks, search, statistics\n• Six languages, dark mode\n• Add to system calendar with reminders\n• AI Ask (bring your own API key)",
-                "v1.1.1\n• 設定が下部メニューのタブになりました\n• 揺れるSVGアイコンアニメーション\n• アプリ内アップデート確認・ダウンロード・インストール\n• About／チュートリアルの大きな空白を修正\n• Aboutに更新履歴、更新時にリリースノート表示\n\nv1.0.0\n• 初版：オフラインタスク、分類、優先度、サブタスク、繰り返し、検索、統計\n• 6言語、ダークモード\n• システムカレンダー追加とリマインダー\n• AI質問（自分のAPIキー）",
-                "v1.1.1\n• 설정이 하단 메뉴 탭으로 변경\n• 흔들리는 SVG 아이콘 애니메이션\n• 앱 내 업데이트 확인·다운로드·설치\n• 정보/튜토리얼 페이지 큰 빈 공간 수정\n• 정보 페이지에 업데이트 기록, 업데이트 시 릴리스 노트 표시\n\nv1.0.0\n• 첫 출시: 오프라인 작업, 분류, 우선순위, 하위 작업, 반복, 검색, 통계\n• 6개 언어, 다크 모드\n• 시스템 캘린더 추가 및 알림\n• AI 질문(개인 API 키)",
-                "v1.1.1\n• Ajustes ahora es una pestaña del menú inferior\n• Animación SVG que se balancea\n• Buscar, descargar e instalar actualizaciones en la app\n• Corregido el gran espacio en blanco en Acerca de / tutorial\n• Novedades en Acerca de; notas de la versión al actualizar\n\nv1.0.0\n• Primera versión: tareas sin conexión, categorías, prioridades, subtareas, repetición, búsqueda, estadísticas\n• Seis idiomas, modo oscuro\n• Añadir al calendario del sistema con recordatorios\n• Preguntar a la IA (tu propia clave API)");
         put("installperm", "需要允許 Tasks 安裝應用程式，才能安裝更新。點「好」前往設定開啟，開啟後回來會自動繼續安裝。",
                 "需要允许 Tasks 安装应用程序，才能安装更新。点「好」前往设置开启，开启后回来会自动继续安装。",
                 "Tasks needs permission to install apps to apply the update. Tap OK to open Settings; installation continues when you return.",
                 "更新にはアプリのインストール許可が必要です。「OK」で設定を開き、戻るとインストールが続きます。",
                 "업데이트하려면 앱 설치 권한이 필요합니다. 확인을 눌러 설정에서 허용하면 돌아올 때 설치가 계속됩니다.",
                 "Tasks necesita permiso para instalar aplicaciones. Toca Vale para abrir Ajustes; al volver continuará la instalación.");
+        put("downloadprogress", "正在下載更新… %d%%", "正在下载更新… %d%%",
+                "Downloading update… %d%%", "更新をダウンロード中… %d%%",
+                "업데이트 다운로드 중… %d%%", "Descargando actualización… %d%%");
+        put("downloadfail", "下載更新失敗：%s", "下载更新失败：%s",
+                "Download failed: %s", "ダウンロードに失敗しました: %s",
+                "다운로드 실패: %s", "Descarga fallida: %s");
+        put("installfail", "無法開啟安裝畫面：%s", "无法打开安装画面：%s",
+                "Could not open the installer: %s", "インストーラーを開けませんでした: %s",
+                "설치 화면을 열 수 없습니다: %s", "No se pudo abrir el instalador: %s");
+        put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
+                "변경 기록", "Registro de cambios");
+        put("changelogbody",
+                "v1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
     }
     private String t(String key) {
         String[] v = STR.get(key);
@@ -352,6 +366,32 @@ public class MainActivity extends Activity {
         v.setTextColor(color);
         if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
         return v;
+    }
+    /** Lucide/morphicons-style line icon, tinted. */
+    private ImageView icon(int res, int size, int color) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(res);
+        v.setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        v.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        return v;
+    }
+    private void compoundIcon(TextView v, int res, int color) {
+        Drawable d = getDrawable(res);
+        if (d == null) return;
+        d = d.mutate();
+        d.setTint(color);
+        d.setBounds(0, 0, 52, 52);
+        v.setCompoundDrawables(d, null, null, null);
+        v.setCompoundDrawablePadding(20);
+    }
+    /** Morph-style spring pop for tab icons. */
+    private void morphPop(View v) {
+        v.setScaleX(0.6f); v.setScaleY(0.6f); v.setRotation(-18f);
+        v.animate().scaleX(1.15f).scaleY(1.15f).rotation(6f).setDuration(180)
+                .setInterpolator(new OvershootInterpolator(2.2f))
+                .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).rotation(0f)
+                        .setDuration(160).setInterpolator(new OvershootInterpolator(1.6f)).start())
+                .start();
     }
     private LinearLayout.LayoutParams lp(int w, int h, float weight) {
         return new LinearLayout.LayoutParams(w, h, weight);
@@ -393,7 +433,7 @@ public class MainActivity extends Activity {
                 || getPackageManager().canRequestPackageInstalls())) {
             File apk = pendingUpdateApk;
             pendingUpdateApk = null;
-            installApk(apk);
+            try { installApk(apk); } catch (Exception ignored) { }
         }
     }
 
@@ -428,8 +468,8 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = tv(t("mytasks"), 26, textC(), false);
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView themeBtn = tv(dark ? "☀" : "🌙", 22, textC(), false);
-        themeBtn.setPadding(24, 12, 24, 12);
+        ImageView themeBtn = icon(dark ? R.drawable.ic_sun : R.drawable.ic_moon, 72, textC());
+        themeBtn.setPadding(18, 18, 18, 18);
         themeBtn.setOnClickListener(v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
@@ -457,13 +497,19 @@ public class MainActivity extends Activity {
                 refreshList();
             }
         });
-        root.addView(search, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.addView(icon(R.drawable.ic_search, 56, mutedC()));
+        searchRow.addView(search, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(searchRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 8));
 
         // calendar view toggle
         TextView calBtn = tv(t("calview"), 15, textC(), true);
         calBtn.setBackground(bg(chipC(), 32));
         calBtn.setPadding(36, 24, 36, 24);
+        compoundIcon(calBtn, R.drawable.ic_calendar, textC());
         root.addView(calBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
         CalendarView cal = new CalendarView(this);
@@ -500,6 +546,11 @@ public class MainActivity extends Activity {
         for (String[] f : filters) {
             final String key = f[0];
             TextView chip = tv(f[1], 14, filter.equals(key) ? Color.WHITE : textC(), false);
+            int chipIcon = "all".equals(key) ? R.drawable.ic_list
+                    : "today".equals(key) ? R.drawable.ic_calendar
+                    : "overdue".equals(key) ? R.drawable.ic_star
+                    : "done".equals(key) ? R.drawable.ic_check : R.drawable.ic_grid;
+            compoundIcon(chip, chipIcon, filter.equals(key) ? Color.WHITE : textC());
             chip.setBackground(bg(filter.equals(key) ? BLUE : chipC(), 40));
             chip.setPadding(36, 18, 36, 18);
             chip.setOnClickListener(v -> { filter = key; build(); });
@@ -535,12 +586,13 @@ public class MainActivity extends Activity {
         card.addView(spRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 16));
 
-        TextView dateBtn = tv(pickedDue > 0 ? "📅 " + fmt(pickedDue) : t("pickdate"), 15, textC(), false);
+        TextView dateBtn = tv(pickedDue > 0 ? "" + fmt(pickedDue) : t("pickdate"), 15, textC(), false);
         dateBtn.setBackground(bg(chipC(), 28));
         dateBtn.setPadding(36, 24, 36, 24);
+        compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
         dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
             pickedDue = ms;
-            dateBtn.setText("📅 " + fmt(ms));
+            dateBtn.setText("" + fmt(ms));
         }));
         card.addView(dateBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
@@ -550,6 +602,7 @@ public class MainActivity extends Activity {
         add.setTextColor(Color.WHITE);
         add.setBackground(bg(BLUE, 40));
         add.setPadding(0, 28, 0, 28);
+        compoundIcon(add, R.drawable.ic_plus, Color.WHITE);
         add.setOnClickListener(v -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
@@ -586,7 +639,8 @@ public class MainActivity extends Activity {
         GradientDrawable glass = bg(dark ? 0xE62D2E30 : 0xF2FFFFFF, 56);
         nav.setBackground(glass);
         nav.setPadding(16, 14, 16, 18);
-        String[][] tabs = {{"✓", t("tasks")}, {"⚙", t("settings")}};
+        int[] tabIcons = {R.drawable.ic_check, R.drawable.ic_settings};
+        String[] tabs = {t("tasks"), t("settings")};
         for (int i = 0; i < tabs.length; i++) {
             final int idx = i;
             LinearLayout cell = new LinearLayout(this);
@@ -594,12 +648,14 @@ public class MainActivity extends Activity {
             cell.setGravity(Gravity.CENTER);
             cell.setPadding(8, 10, 8, 10);
             cell.setBackground(bg(idx==selectedTab?0xFFD3E3FD:(dark?0xFF2C2822:0xFFF1F3F4),48));
-            TextView icon = tv(tabs[i][0], 22, textC(), false);
-            icon.setGravity(Gravity.CENTER);
-            TextView label = tv(tabs[i][1], 12, textC(), true);
+            ImageView icon = icon(tabIcons[i], 64, idx == selectedTab ? BLUE : textC());
+            LinearLayout.LayoutParams iconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+            iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+            TextView label = tv(tabs[i], 12, idx == selectedTab ? BLUE : textC(), true);
             label.setGravity(Gravity.CENTER);
-            cell.addView(icon, lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+            cell.addView(icon, iconLp);
+            if (idx == selectedTab) icon.post(() -> morphPop(icon));
             cell.addView(label, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0));
             cell.setOnClickListener(v -> {
@@ -743,26 +799,26 @@ public class MainActivity extends Activity {
             title.setTextColor(mutedC());
         }
         mid.addView(title);
-        String meta = (task.pri == 2 ? "★ " : "") + cats()[task.cat]
+        String meta = (task.pri == 2 ? "" : "") + cats()[task.cat]
                 + " · " + t("priority") + pris()[task.pri]
                 + (task.repeat > 0 ? " · " + reps()[task.repeat] : "")
                 + (task.due > 0 ? " · " + t("duelabel") + " " + fmt(task.due) : "");
         mid.addView(tv(meta, 13, mutedC(), false));
         if (!task.sub.trim().isEmpty()) {
             for (String line : task.sub.split("\n")) {
-                if (!line.trim().isEmpty()) mid.addView(tv("  ☐ " + line.trim(), 13, mutedC(), false));
+                if (!line.trim().isEmpty()) { TextView subTv = tv(line.trim(), 13, mutedC(), false); compoundIcon(subTv, R.drawable.ic_square, mutedC()); mid.addView(subTv); }
             }
         }
         mid.setOnClickListener(v -> editTask(task));
         item.addView(mid, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        TextView calBtn = tv("📆", 20, textC(), false);
-        calBtn.setPadding(20, 16, 20, 16);
+        ImageView calBtn = icon(R.drawable.ic_calendar_plus, 64, textC());
+        calBtn.setPadding(16, 16, 16, 16);
         calBtn.setOnClickListener(v -> addToCalendar(task));
         item.addView(calBtn);
 
-        TextView delBtn = tv("🗑", 18, mutedC(), false);
-        delBtn.setPadding(20, 16, 20, 16);
+        ImageView delBtn = icon(R.drawable.ic_trash, 60, mutedC());
+        delBtn.setPadding(16, 16, 16, 16);
         delBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(t("delete"))
                 .setMessage(t("deleteask") + "\n" + task.title)
@@ -806,11 +862,12 @@ public class MainActivity extends Activity {
         box.addView(priSp);
         box.addView(repSp);
         final long[] dueHolder = {task.due};
-        TextView dateBtn = tv(task.due > 0 ? "📅 " + fmt(task.due) : t("pickdate"), 15, textC(), false);
+        TextView dateBtn = tv(task.due > 0 ? "" + fmt(task.due) : t("pickdate"), 15, textC(), false);
         dateBtn.setPadding(24, 24, 24, 24);
+        compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
         dateBtn.setOnClickListener(v -> pickDateTime(ms -> {
             dueHolder[0] = ms;
-            dateBtn.setText("📅 " + fmt(ms));
+            dateBtn.setText("" + fmt(ms));
         }));
         box.addView(dateBtn);
         new AlertDialog.Builder(this)
@@ -1017,7 +1074,14 @@ public class MainActivity extends Activity {
     // (AI / stats / language / dark / key / tutorial / update / about)
     private void addSettingsContent(LinearLayout page) {
         // header: title only (bottom menu switches back to tasks)
-        page.addView(tv("⚙ " + t("settings"), 26, textC(), true));
+        LinearLayout setHead = new LinearLayout(this);
+        setHead.setOrientation(LinearLayout.HORIZONTAL);
+        setHead.setGravity(Gravity.CENTER_VERTICAL);
+        setHead.addView(icon(R.drawable.ic_settings, 72, textC()));
+        TextView setTitle = tv(t("settings"), 26, textC(), true);
+        setTitle.setPadding(24, 0, 0, 0);
+        setHead.addView(setTitle);
+        page.addView(setHead);
 
         // waving vector logo (SVG converted to VectorDrawable) + sparkles.
         // Rotation swings around the bottom centre, like a waving hand.
@@ -1080,41 +1144,45 @@ public class MainActivity extends Activity {
         page.addView(card, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
 
-        settingRow(card, t("aiask"), "", v -> aiPage());
-        settingRow(card, t("stats"), "", v -> statsPage());
-        settingRow(card, t("langopt"), LANG_NAMES[lang], v -> languageDialog());
-        settingRow(card, t("darkopt"), (dark ? "🌙 " : "☀ ")
-                + t(dark ? "darkon" : "darkoff"), v -> {
+        settingRow(card, R.drawable.ic_sparkles, t("aiask"), "", v -> aiPage());
+        settingRow(card, R.drawable.ic_chart, t("stats"), "", v -> statsPage());
+        settingRow(card, R.drawable.ic_globe, t("langopt"), LANG_NAMES[lang], v -> languageDialog());
+        settingRow(card, dark ? R.drawable.ic_moon : R.drawable.ic_sun, t("darkopt"),
+                t(dark ? "darkon" : "darkoff"), v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
             build();
         });
-        settingRow(card, t("keyopt"), "", v -> keyDialog());
-        settingRow(card, t("tutorial"), "", v -> onboarding());
-        settingRow(card, t("updateopt"), currentVersionName(), v -> checkForUpdate());
-        settingRow(card, t("about"), t("version"), v -> aboutPage());
+        settingRow(card, R.drawable.ic_key, t("keyopt"), "", v -> keyDialog());
+        settingRow(card, R.drawable.ic_book, t("tutorial"), "", v -> onboarding());
+        settingRow(card, R.drawable.ic_download, t("updateopt"), currentVersionName(), v -> checkForUpdate());
+        settingRow(card, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
 
         page.setAlpha(0f);
         page.animate().alpha(1f).setDuration(240).start();
     }
 
     /** One tappable settings row: label on the left, detail + chevron on the right. */
-    private void settingRow(LinearLayout parent, String label, String detail,
+    private void settingRow(LinearLayout parent, int iconRes, String label, String detail,
                             View.OnClickListener action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(36, 34, 28, 34);
         row.setBackground(bg(chipC(), 28));
-        row.setOnClickListener(action);
-        row.addView(tv(label, 17, textC(), false),
+        row.setOnClickListener(v -> { morphPop(row); action.onClick(v); });
+        ImageView rowIcon = icon(iconRes, 60, BLUE);
+        row.addView(rowIcon);
+        TextView rowLabel = tv(label, 17, textC(), false);
+        rowLabel.setPadding(28, 0, 0, 0);
+        row.addView(rowLabel,
                 lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (detail != null && !detail.isEmpty()) {
             TextView d = tv(detail, 15, mutedC(), false);
             d.setPadding(16, 0, 8, 0);
             row.addView(d);
         }
-        row.addView(tv("›", 24, mutedC(), true));
+        row.addView(icon(R.drawable.ic_chevron_right, 52, mutedC()));
         parent.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
     }
@@ -1131,7 +1199,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Compare dotted versions numerically; "v1.1.1" equals "1.0". */
+    /** Compare dotted versions numerically; "v1.1.3" equals "1.0". */
     private int compareVersions(String a, String b) {
         String[] pa = a.replaceFirst("^[vV]", "").split("[^0-9]+");
         String[] pb = b.replaceFirst("^[vV]", "").split("[^0-9]+");
@@ -1170,7 +1238,6 @@ public class MainActivity extends Activity {
                     }
                 }
                 final String url = apkUrl;
-                final String notes = rel.optString("body", "").trim();
                 final String current = currentVersionName();
                 runOnUiThread(() -> {
                     if (tag.isEmpty()) {
@@ -1183,8 +1250,7 @@ public class MainActivity extends Activity {
                     } else {
                         new AlertDialog.Builder(this)
                                 .setTitle(String.format(t("updateavail"), tag))
-                                .setMessage(String.format(t("updatebody"), current, tag)
-                                        + (notes.isEmpty() ? "" : "\n\n" + t("changelog") + "\n" + notes))
+                                .setMessage(String.format(t("updatebody"), current, tag))
                                 .setPositiveButton(t("downloadinstall"),
                                         (d, w) -> downloadUpdate(url, tag))
                                 .setNegativeButton(t("cancel"), null)
@@ -1199,65 +1265,189 @@ public class MainActivity extends Activity {
     }
 
     private void downloadUpdate(final String url, final String tag) {
-        Toast.makeText(this, t("downloading"), Toast.LENGTH_LONG).show();
+        // Progress dialog so the user can see the background download working.
+        final AlertDialog progressDlg;
+        final TextView progressText;
+        final ProgressBar progressBar;
+        try {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(64, 48, 64, 48);
+            progressText = tv(String.format(t("downloadprogress"), 0), 16, textC(), false);
+            box.addView(progressText);
+            progressBar = new ProgressBar(this, null,
+                    android.R.attr.progressBarStyleHorizontal);
+            progressBar.setMax(100);
+            progressBar.setProgress(0);
+            box.addView(progressBar, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 32, 0, 0));
+            progressDlg = new AlertDialog.Builder(this)
+                    .setView(box).setCancelable(false).create();
+            progressDlg.show();
+        } catch (Exception e) {
+            Toast.makeText(this, t("downloading"), Toast.LENGTH_LONG).show();
+            startDownload(url, tag, null, null, null);
+            return;
+        }
+        startDownload(url, tag, progressDlg, progressText, progressBar);
+    }
+
+    private void startDownload(final String url, final String tag,
+                               final AlertDialog progressDlg,
+                               final TextView progressText,
+                               final ProgressBar progressBar) {
         new Thread(() -> {
+            File apk = null;
             try {
-                File dir = new File(getCacheDir(), "updates");
-                if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("mkdir");
-                final File apk = new File(dir,
-                        "tasks-" + tag.replaceAll("[^A-Za-z0-9._-]", "") + ".apk");
+                // filesDir (not cache): some OEM installers cannot read cache
+                // files even through FileProvider, which looked like a crash.
+                File dir = new File(getFilesDir(), "updates");
+                if (!dir.exists() && !dir.mkdirs() && !dir.exists())
+                    throw new java.io.IOException("cannot create updates folder");
+                String safeTag = tag.replaceAll("[^A-Za-z0-9._-]", "");
+                if (safeTag.isEmpty()) safeTag = "latest";
+                apk = new File(dir, "tasks-" + safeTag + ".apk");
+                File part = new File(dir, "tasks-" + safeTag + ".apk.part");
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setConnectTimeout(20000);
                 conn.setReadTimeout(60000);
                 conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("User-Agent", "Tasks-Android");
+                conn.setRequestProperty("Accept", "application/octet-stream");
                 int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) throw new java.io.IOException("HTTP " + code);
+                if (code < 200 || code >= 300)
+                    throw new java.io.IOException("HTTP " + code);
+                long total = conn.getContentLengthLong();
+                long done = 0;
+                int lastPct = -1;
                 try (java.io.InputStream in = conn.getInputStream();
-                     FileOutputStream out = new FileOutputStream(apk)) {
+                     FileOutputStream out = new FileOutputStream(part)) {
                     byte[] buf = new byte[16384];
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        done += n;
+                        if (total > 0 && progressDlg != null) {
+                            int pct = (int) (done * 100 / total);
+                            if (pct != lastPct) {
+                                lastPct = pct;
+                                final int p = pct;
+                                runOnUiThread(() -> {
+                                    try {
+                                        progressBar.setProgress(p);
+                                        progressText.setText(String.format(
+                                                t("downloadprogress"), p));
+                                    } catch (Exception ignored) { }
+                                });
+                            }
+                        }
+                    }
+                    out.flush();
                 }
-                runOnUiThread(() -> installApk(apk));
+                if (part.length() < 1024)
+                    throw new java.io.IOException("downloaded file too small ("
+                            + part.length() + " bytes)");
+                // APK is a zip: verify the PK header before handing to installer.
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(part)) {
+                    if (fis.read() != 'P' || fis.read() != 'K')
+                        throw new java.io.IOException("downloaded file is not an APK");
+                }
+                if (apk.exists() && !apk.delete())
+                    throw new java.io.IOException("cannot replace old update file");
+                if (!part.renameTo(apk))
+                    throw new java.io.IOException("cannot finish update file");
+                final File ready = apk;
+                runOnUiThread(() -> {
+                    dismissQuietly(progressDlg);
+                    installApk(ready);
+                });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, t("updatefail"),
-                        Toast.LENGTH_LONG).show());
+                final String msg = e.getClass().getSimpleName()
+                        + (e.getMessage() != null ? ": " + e.getMessage() : "");
+                runOnUiThread(() -> {
+                    dismissQuietly(progressDlg);
+                    showError(String.format(t("downloadfail"), msg));
+                });
             }
         }).start();
     }
 
-    private void installApk(File apk) {
-        if (Build.VERSION.SDK_INT >= 26
-                && !getPackageManager().canRequestPackageInstalls()) {
-            pendingUpdateApk = apk;
-            new AlertDialog.Builder(this)
-                    .setMessage(t("installperm"))
-                    .setPositiveButton(t("ok"), (d, w) -> startActivity(new Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:" + getPackageName()))))
-                    .setNegativeButton(t("cancel"), (d, w) -> pendingUpdateApk = null)
-                    .show();
-            return;
+    private void dismissQuietly(Dialog dlg) {
+        try { if (dlg != null && dlg.isShowing()) dlg.dismiss(); }
+        catch (Exception ignored) { }
+    }
+
+    private void showError(String msg) {
+        try {
+            new AlertDialog.Builder(this).setMessage(msg)
+                    .setPositiveButton(t("ok"), null).show();
+        } catch (Exception e) {
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         }
-        Uri uri = FileProvider.getUriForFile(this,
-                getPackageName() + ".fileprovider", apk);
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(uri, "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                | Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(intent);
+    }
+
+    private void installApk(File apk) {
+        try {
+            if (apk == null || !apk.exists() || apk.length() < 1024) {
+                showError(String.format(t("installfail"), "APK file missing"));
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 26
+                    && !getPackageManager().canRequestPackageInstalls()) {
+                pendingUpdateApk = apk;
+                new AlertDialog.Builder(this)
+                        .setMessage(t("installperm"))
+                        .setPositiveButton(t("ok"), (d, w) -> {
+                            try {
+                                startActivity(new Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + getPackageName())));
+                            } catch (Exception e) {
+                                showError(String.format(t("installfail"),
+                                        String.valueOf(e.getMessage())));
+                            }
+                        })
+                        .setNegativeButton(t("cancel"), (d, w) -> pendingUpdateApk = null)
+                        .show();
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(this,
+                    getPackageName() + ".fileprovider", apk);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            // Explicitly grant read access to every possible installer.
+            try {
+                java.util.List<android.content.pm.ResolveInfo> targets =
+                        getPackageManager().queryIntentActivities(intent, 0);
+                for (android.content.pm.ResolveInfo ri : targets) {
+                    grantUriPermission(ri.activityInfo.packageName, uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
+            } catch (Exception ignored) { }
+            try {
+                startActivity(intent);
+            } catch (android.content.ActivityNotFoundException e) {
+                Intent fallback = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                fallback.setDataAndType(uri,
+                        "application/vnd.android.package-archive");
+                fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fallback);
+            }
+        } catch (Exception e) {
+            // Never crash on install: show the real reason instead.
+            showError(String.format(t("installfail"),
+                    e.getClass().getSimpleName() + ": " + e.getMessage()));
+        }
     }
 
     // ---------- about page + privacy policy / terms ----------
-    private TextView logoView() {
-        TextView logo = tv("✓", 40, 0xFF333333, true);
-        logo.setGravity(Gravity.CENTER);
-        GradientDrawable oval = new GradientDrawable();
-        oval.setShape(GradientDrawable.OVAL);
-        oval.setColor(0xFFFFD54F);
-        logo.setBackground(oval);
-        logo.setPadding(84, 28, 84, 28);
+    private ImageView logoView() {
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_tasks_check);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(320, 320));
         return logo;
     }
 
@@ -1301,14 +1491,17 @@ public class MainActivity extends Activity {
         page.addView(intro);
 
         Button changelogBtn = pageButton(t("changelog"), false);
+        compoundIcon(changelogBtn, R.drawable.ic_list, textC());
         changelogBtn.setOnClickListener(v -> changelogPage());
         page.addView(changelogBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
         Button privacyBtn = pageButton(t("privacy"), false);
+        compoundIcon(privacyBtn, R.drawable.ic_info, textC());
         privacyBtn.setOnClickListener(v -> legalPage(true));
         page.addView(privacyBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
         Button termsBtn = pageButton(t("terms"), false);
+        compoundIcon(termsBtn, R.drawable.ic_book, textC());
         termsBtn.setOnClickListener(v -> legalPage(false));
         page.addView(termsBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
@@ -1446,23 +1639,18 @@ public class MainActivity extends Activity {
         page.setPadding(72, 120, 72, 72);
         page.setBackgroundColor(bgC());
 
-        // logo: cream oval + check as ONE shape (oval drawable background + check glyph)
-        TextView logo = tv("✓", 40, 0xFF333333, true);
-        logo.setGravity(Gravity.CENTER);
-        GradientDrawable oval = new GradientDrawable();
-        oval.setShape(GradientDrawable.OVAL);
-        oval.setColor(0xFFFFD54F);
-        logo.setBackground(oval);
-        logo.setPadding(84, 28, 84, 28);
+        ImageView logo = logoView();
         LinearLayout.LayoutParams logoLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(logo, logoLp);
 
-        final TextView icon = tv("🌐", 52, BLUE, true);
-        icon.setGravity(Gravity.CENTER);
-        icon.setPadding(0, 40, 0, 8);
-        page.addView(icon);
+        final ImageView icon = icon(R.drawable.ic_globe, 160, BLUE);
+        LinearLayout.LayoutParams obIconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        obIconLp.gravity = Gravity.CENTER_HORIZONTAL;
+        obIconLp.setMargins(0, 40, 0, 8);
+        page.addView(icon, obIconLp);
         final TextView title = tv("", 26, textC(), true);
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, 24, 0, 20);
@@ -1480,7 +1668,8 @@ public class MainActivity extends Activity {
         langBox.setOrientation(LinearLayout.VERTICAL);
         final Button[] langBtns = new Button[6];
         final int[] step = {0};
-        final String[] icons = {"🌐", "✓", "▦", "✦"};
+        final int[] icons = {R.drawable.ic_globe, R.drawable.ic_check,
+                R.drawable.ic_grid, R.drawable.ic_sparkles};
         final Button prev = new Button(this);
         final Button next = new Button(this);
         // legal buttons + agree hint (only visible on last page)
@@ -1503,7 +1692,8 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 String[] titleKeys = {"ob0t", "ob1t", "ob2t", "ob3t"};
                 String[] bodyKeys = {"ob0b", "ob1b", "ob2b", "ob3b"};
-                icon.setText(icons[step[0]]);
+                icon.setImageResource(icons[step[0]]);
+                morphPop(icon);
                 title.setText(t(titleKeys[step[0]]));
                 body.setText(t(bodyKeys[step[0]]));
                 StringBuilder d = new StringBuilder();
@@ -1526,6 +1716,11 @@ public class MainActivity extends Activity {
                     langBtns[i].setTextColor(textC());
                 }
                 prev.setText(t("prev"));
+                compoundIcon(prev, R.drawable.ic_chevron_left, textC());
+                compoundIcon(next, step[0] == 3 ? R.drawable.ic_check : R.drawable.ic_chevron_right, Color.WHITE);
+                compoundIcon(obPrivacyBtn, R.drawable.ic_info, textC());
+                compoundIcon(obTermsBtn, R.drawable.ic_book, textC());
+                for (int i = 0; i < 6; i++) compoundIcon(langBtns[i], R.drawable.ic_globe, textC());
                 prev.setVisibility(step[0] == 0 ? View.INVISIBLE : View.VISIBLE);
                 next.setText(step[0] == 3 ? t("start") : t("next"));
             }
@@ -1635,13 +1830,14 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = tv("‹", 30, textC(), true);
-        back.setPadding(16, 8, 32, 8);
+        ImageView back = icon(R.drawable.ic_chevron_left, 72, textC());
+        back.setPadding(12, 12, 12, 12);
         back.setOnClickListener(v -> dlg.dismiss());
         head.addView(back);
         TextView title = tv(t("aiask"), 20, textC(), true);
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView keyBtn = tv("⚙ Key", 15, BLUE, true);
+        TextView keyBtn = tv("Key", 15, BLUE, true);
+        compoundIcon(keyBtn, R.drawable.ic_key, BLUE);
         keyBtn.setPadding(24, 12, 24, 12);
         keyBtn.setOnClickListener(v -> keyDialog());
         head.addView(keyBtn);
@@ -1667,6 +1863,7 @@ public class MainActivity extends Activity {
         send.setTextColor(Color.WHITE);
         send.setBackground(bg(BLUE, 40));
         send.setPadding(48, 24, 48, 24);
+        compoundIcon(send, R.drawable.ic_send, Color.WHITE);
         inputRow.addView(send, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 16, 0, 0, 0));
         page.addView(inputRow);
