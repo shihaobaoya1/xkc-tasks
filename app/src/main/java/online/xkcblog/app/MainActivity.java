@@ -188,9 +188,14 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v1.1.3", "版本 v1.1.3", "Version v1.1.3", "バージョン v1.1.3", "버전 v1.1.3", "Versión v1.1.3");
+        put("version", "版本 v1.1.4 (build)", "版本 v1.1.4 (build)", "Version v1.1.4 (build)", "バージョン v1.1.4 (build)", "버전 v1.1.4 (build)", "Versión v1.1.4 (build)");
+        put("previewbadge", "預覽版", "预览版", "Preview",
+                "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
                 "作者：XIAO KE CHEN", "제작자: XIAO KE CHEN", "Autor: XIAO KE CHEN");
+        put("contact", "聯絡作者", "联系作者", "Contact", "連絡先", "연락처", "Contacto");
+        put("discordserver", "Discord 服務器", "Discord 服务器", "Discord server", "Discord サーバー", "Discord 서버", "Servidor de Discord");
+        put("telegramgroup", "Telegram 交流群", "Telegram 交流群", "Telegram group", "Telegram グループ", "Telegram 그룹", "Grupo de Telegram");
         put("privacy", "隱私權政策", "隐私政策", "Privacy Policy", "プライバシーポリシー", "개인정보 처리방침", "Política de privacidad");
         put("terms", "用戶協議", "用户协议", "Terms of Use", "利用規約", "이용 약관", "Términos de uso");
         put("close", "關閉", "关闭", "Close", "閉じる", "닫기", "Cerrar");
@@ -330,12 +335,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
     }
     private String t(String key) {
         String[] v = STR.get(key);
@@ -380,9 +385,24 @@ public class MainActivity extends Activity {
         if (d == null) return;
         d = d.mutate();
         d.setTint(color);
-        d.setBounds(0, 0, 52, 52);
+        d.setBounds(0, 0, 68, 68);
         v.setCompoundDrawables(d, null, null, null);
-        v.setCompoundDrawablePadding(20);
+        v.setCompoundDrawablePadding(24);
+        if (v instanceof Button) {
+            // Keep the icon off the edge and centre icon+text as one group.
+            v.setGravity(Gravity.CENTER);
+            if (v.getPaddingLeft() < 48) {
+                v.setPadding(48, v.getPaddingTop(), 48, v.getPaddingBottom());
+            }
+            v.post(() -> {
+                if (v.getWidth() <= 0) return;
+                float textW = v.getPaint().measureText(
+                        v.getText() == null ? "" : v.getText().toString());
+                int groupW = 68 + 24 + (int) Math.ceil(textW);
+                int pad = Math.max(48, (v.getWidth() - groupW) / 2);
+                v.setPadding(pad, v.getPaddingTop(), pad, v.getPaddingBottom());
+            });
+        }
     }
     /** Morph-style spring pop for tab icons. */
     private void morphPop(View v) {
@@ -500,7 +520,7 @@ public class MainActivity extends Activity {
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.addView(icon(R.drawable.ic_search, 56, mutedC()));
+        searchRow.addView(icon(R.drawable.ic_search, 68, mutedC()));
         searchRow.addView(search, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(searchRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 8));
@@ -601,7 +621,7 @@ public class MainActivity extends Activity {
         add.setText(t("add"));
         add.setTextColor(Color.WHITE);
         add.setBackground(bg(BLUE, 40));
-        add.setPadding(0, 28, 0, 28);
+        add.setPadding(48, 28, 48, 28);
         compoundIcon(add, R.drawable.ic_plus, Color.WHITE);
         add.setOnClickListener(v -> {
             String text = input.getText().toString().trim();
@@ -648,7 +668,7 @@ public class MainActivity extends Activity {
             cell.setGravity(Gravity.CENTER);
             cell.setPadding(8, 10, 8, 10);
             cell.setBackground(bg(idx==selectedTab?0xFFD3E3FD:(dark?0xFF2C2822:0xFFF1F3F4),48));
-            ImageView icon = icon(tabIcons[i], 64, idx == selectedTab ? BLUE : textC());
+            ImageView icon = icon(tabIcons[i], 80, idx == selectedTab ? BLUE : textC());
             LinearLayout.LayoutParams iconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0);
             iconLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -812,12 +832,12 @@ public class MainActivity extends Activity {
         mid.setOnClickListener(v -> editTask(task));
         item.addView(mid, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        ImageView calBtn = icon(R.drawable.ic_calendar_plus, 64, textC());
+        ImageView calBtn = icon(R.drawable.ic_calendar_plus, 76, textC());
         calBtn.setPadding(16, 16, 16, 16);
         calBtn.setOnClickListener(v -> addToCalendar(task));
         item.addView(calBtn);
 
-        ImageView delBtn = icon(R.drawable.ic_trash, 60, mutedC());
+        ImageView delBtn = icon(R.drawable.ic_trash, 72, mutedC());
         delBtn.setPadding(16, 16, 16, 16);
         delBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle(t("delete"))
@@ -1077,7 +1097,7 @@ public class MainActivity extends Activity {
         LinearLayout setHead = new LinearLayout(this);
         setHead.setOrientation(LinearLayout.HORIZONTAL);
         setHead.setGravity(Gravity.CENTER_VERTICAL);
-        setHead.addView(icon(R.drawable.ic_settings, 72, textC()));
+        setHead.addView(icon(R.drawable.ic_settings, 84, textC()));
         TextView setTitle = tv(t("settings"), 26, textC(), true);
         setTitle.setPadding(24, 0, 0, 0);
         setHead.addView(setTitle);
@@ -1171,7 +1191,7 @@ public class MainActivity extends Activity {
         row.setPadding(36, 34, 28, 34);
         row.setBackground(bg(chipC(), 28));
         row.setOnClickListener(v -> { morphPop(row); action.onClick(v); });
-        ImageView rowIcon = icon(iconRes, 60, BLUE);
+        ImageView rowIcon = icon(iconRes, 76, BLUE);
         row.addView(rowIcon);
         TextView rowLabel = tv(label, 17, textC(), false);
         rowLabel.setPadding(28, 0, 0, 0);
@@ -1182,7 +1202,7 @@ public class MainActivity extends Activity {
             d.setPadding(16, 0, 8, 0);
             row.addView(d);
         }
-        row.addView(icon(R.drawable.ic_chevron_right, 52, mutedC()));
+        row.addView(icon(R.drawable.ic_chevron_right, 64, mutedC()));
         parent.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
     }
@@ -1199,7 +1219,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Compare dotted versions numerically; "v1.1.3" equals "1.0". */
+    /** Compare dotted versions numerically; "v1.1.3" equals "1.0".
+     *  Same numbers: alpha &lt; beta/preview/build &lt; rc &lt; stable, so a later
+     *  stable v1.1.4 is offered as an update over v1.1.4-build. */
     private int compareVersions(String a, String b) {
         String[] pa = a.replaceFirst("^[vV]", "").split("[^0-9]+");
         String[] pb = b.replaceFirst("^[vV]", "").split("[^0-9]+");
@@ -1209,7 +1231,16 @@ public class MainActivity extends Activity {
             int vb = i < pb.length && !pb[i].isEmpty() ? Integer.parseInt(pb[i]) : 0;
             if (va != vb) return va < vb ? -1 : 1;
         }
-        return 0;
+        int ra = prereleaseRank(a), rb = prereleaseRank(b);
+        return ra == rb ? 0 : (ra < rb ? -1 : 1);
+    }
+
+    private int prereleaseRank(String v) {
+        String s = v.toLowerCase(Locale.ROOT);
+        if (s.contains("alpha")) return 0;
+        if (s.contains("beta") || s.contains("preview") || s.contains("build")) return 1;
+        if (s.contains("rc")) return 2;
+        return 3;
     }
 
     private void checkForUpdate() {
@@ -1456,7 +1487,7 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setTextColor(primary ? Color.WHITE : textC());
         b.setBackground(bg(primary ? BLUE : chipC(), 48));
-        b.setPadding(0, 28, 0, 28);
+        b.setPadding(48, 28, 48, 28);
         return b;
     }
 
@@ -1478,9 +1509,20 @@ public class MainActivity extends Activity {
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, 40, 0, 12);
         page.addView(name);
-        TextView version = tv(t("version"), 16, mutedC(), false);
+        // Preview build: version text + "preview" badge.
+        LinearLayout versionRow = new LinearLayout(this);
+        versionRow.setOrientation(LinearLayout.HORIZONTAL);
+        versionRow.setGravity(Gravity.CENTER);
+        TextView version = tv(t("version"), 16, mutedC(), true);
         version.setGravity(Gravity.CENTER);
-        page.addView(version);
+        versionRow.addView(version);
+        TextView previewBadge = tv(t("previewbadge"), 12, Color.WHITE, true);
+        previewBadge.setGravity(Gravity.CENTER);
+        previewBadge.setBackground(bg(BLUE, 999));
+        previewBadge.setPadding(28, 8, 28, 8);
+        versionRow.addView(previewBadge, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 20, 0, 0, 0));
+        page.addView(versionRow);
         TextView author = tv(t("author"), 16, mutedC(), false);
         author.setGravity(Gravity.CENTER);
         author.setPadding(0, 12, 0, 0);
@@ -1505,10 +1547,28 @@ public class MainActivity extends Activity {
         termsBtn.setOnClickListener(v -> legalPage(false));
         page.addView(termsBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+        // contact links below Terms, above Close (low-key row)
+        TextView contactTitle = tv(t("contact"), 13, mutedC(), false);
+        contactTitle.setGravity(Gravity.CENTER);
+        contactTitle.setPadding(0, 12, 0, 16);
+        page.addView(contactTitle);
+        LinearLayout contactRow = new LinearLayout(this);
+        contactRow.setOrientation(LinearLayout.HORIZONTAL);
+        contactRow.setGravity(Gravity.CENTER);
+        contactRow.addView(contactItem(R.drawable.ic_x, "X", textC(),
+                "https://x.com/shihaobaoya"));
+        contactRow.addView(contactItem(R.drawable.ic_discord, "Discord", 0,
+                "https://discord.gg/HXvrd55UXW"));
+        contactRow.addView(contactItem(R.drawable.ic_telegram, "Telegram", 0,
+                "https://t.me/kechen_chat_home"));
+        page.addView(contactRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 36));
+
         Button closeBtn = pageButton(t("close"), true);
         closeBtn.setOnClickListener(v -> dlg.dismiss());
-        page.addView(closeBtn, lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        page.addView(closeBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 0));
+
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -1522,6 +1582,44 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT);
             dlg.getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(bgC()));
+        }
+    }
+
+    /** One small low-key contact item: official icon over a tiny label. */
+    private LinearLayout contactItem(int res, String label, int tint, String url) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        // Equal-width columns so labels (Discord / Telegram) are never truncated
+        item.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        item.setPadding(12, 16, 12, 16);
+        item.setClickable(true);
+        item.setFocusable(true);
+        item.setContentDescription(label);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        if (tint != 0) iv.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(72, 72));
+        item.addView(iv);
+        TextView tvLabel = tv(label, 11, mutedC(), false);
+        tvLabel.setGravity(Gravity.CENTER);
+        tvLabel.setSingleLine(true);
+        tvLabel.setEllipsize(null);
+        tvLabel.setPadding(0, 10, 0, 0);
+        item.addView(tvLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        item.setOnClickListener(v -> openUrl(url));
+        return item;
+    }
+
+    /** Open a contact link in the browser; never crash if no browser. */
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1830,7 +1928,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView back = icon(R.drawable.ic_chevron_left, 72, textC());
+        ImageView back = icon(R.drawable.ic_chevron_left, 84, textC());
         back.setPadding(12, 12, 12, 12);
         back.setOnClickListener(v -> dlg.dismiss());
         head.addView(back);
