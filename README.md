@@ -37,6 +37,7 @@ Latest: v2.0.0 official release.
 - X：https://x.com/shihaobaoya
 - Discord 服務器：https://discord.gg/HXvrd55UXW
 - Telegram 交流群：https://t.me/kechen_chat_home
+- Reddit 問題與交流反饋：https://www.reddit.com/r/xkctasks/s/4fa4aJCmGZ
 
 ## 隱私 / Privacy
 
