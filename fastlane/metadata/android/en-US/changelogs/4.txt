@@ -1,0 +1,1 @@
+All icons replaced with morphicons-style line icons; every option now has an icon. Bottom menu switching has a spring morph animation. Fixed update download crash.
