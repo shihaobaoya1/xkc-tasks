@@ -1,7 +1,5 @@
 package online.xkcblog.app;
 
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.Dialog;
@@ -26,7 +24,9 @@ import androidx.core.content.FileProvider;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
@@ -49,6 +49,7 @@ import android.widget.ProgressBar;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -97,8 +98,11 @@ public class MainActivity extends Activity {
     private LinearLayout listBox;
     private TextView statsLine;
     private FrameLayout rootFrame;
+    private boolean animateSettingsEntry = false; // fade Settings in only on tab switch
+    private int crossfadeGen = 0; // guards stale crossfade end actions
     private File pendingUpdateApk; // downloaded APK waiting for install permission
-    private ObjectAnimator[] settingsAnims; // waving-logo animators, cancelled on rebuild
+    private static final int REQ_EXPORT_BACKUP = 4101;
+    private static final int REQ_IMPORT_BACKUP = 4102;
 
     private static final String[] LANG_NAMES =
             {"繁體中文", "简体中文", "粵語", "English", "日本語", "한국어", "Español"};
@@ -199,7 +203,7 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v2.1.0", "版本 v2.1.0", "Version v2.1.0", "バージョン v2.1.0", "버전 v2.1.0", "Versión v2.1.0");
+        put("version", "版本 v2.2.0", "版本 v2.2.0", "Version v2.2.0", "バージョン v2.2.0", "버전 v2.2.0", "Versión v2.2.0");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
@@ -286,6 +290,15 @@ public class MainActivity extends Activity {
                 "AIに接続できません。ネットワークかキーを確認してください。",
                 "AI에 연결할 수 없습니다. 네트워크나 키를 확인하세요.",
                 "No se pudo conectar con la IA. Revisa la red o la clave.");
+        put("clearhistory", "清空歷史記錄", "清空历史记录", "Clear history", "履歴を消去", "기록 지우기", "Borrar historial");
+        put("clearhistoryask", "確定清除全部 AI 提問歷史記錄？清除後無法復原。",
+                "确定清除全部 AI 提问历史记录？清除后无法恢复。",
+                "Clear all AI Ask history? This cannot be undone.",
+                "AI質問の履歴をすべて消去しますか？元に戻せません。",
+                "AI 질문 기록을 모두 지울까요? 되돌릴 수 없습니다.",
+                "¿Borrar todo el historial de Preguntar a la IA? No se puede deshacer.");
+        put("historycleared", "歷史記錄已清除", "历史记录已清除", "History cleared",
+                "履歴を消去しました", "기록을 지웠습니다", "Historial borrado");
         put("keytitle", "AI API Key（只存手機）", "AI API Key（只存手机）",
                 "AI API Key (stored on phone only)", "AI API Key（端末内のみ）",
                 "AI API Key (휴대폰에만 저장)", "API Key (solo en el teléfono)");
@@ -346,12 +359,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
         put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
         put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
         put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
@@ -359,6 +372,27 @@ public class MainActivity extends Activity {
         put("theme3", "紫色", "紫色", "Purple", "パープル", "퍼플", "Morado");
         put("theme4", "粉色", "粉色", "Pink", "ピンク", "핑크", "Rosa");
         put("theme5", "青色", "青色", "Teal", "ティール", "틸", "Verde azulado");
+        put("swipecomplete", "完成", "完成", "Done", "完了", "완료", "Hecho");
+        put("swipeuncomplete", "取消完成", "取消完成", "Undo done", "未完了に戻す", "완료 취소", "Deshacer");
+        put("taskdeleted", "已刪除任務", "已删除任务", "Task deleted", "タスクを削除しました", "작업이 삭제되었습니다", "Tarea eliminada");
+        put("exportbackup", "匯出備份", "导出备份", "Export backup", "バックアップを書き出す", "백업 내보내기", "Exportar copia");
+        put("importbackup", "匯入備份", "导入备份", "Import backup", "バックアップを読み込む", "백업 가져오기", "Importar copia");
+        put("backupdetail", "JSON", "JSON", "JSON", "JSON", "JSON", "JSON");
+        put("exportdone", "備份已匯出", "备份已导出", "Backup exported", "バックアップを書き出しました", "백업을 내보냈습니다", "Copia exportada");
+        put("importask", "將匯入 %d 件任務，並取代目前的 %d 件任務。確定要還原這份備份嗎？",
+                "将导入 %d 件任务，并取代目前的 %d 件任务。确定要还原这份备份吗？",
+                "Import %d tasks and replace your current %d tasks? Restore this backup?",
+                "%d 件のタスクを読み込み、現在の %d 件と置き換えます。復元しますか？",
+                "작업 %d개를 가져와 현재 작업 %d개를 교체합니다. 이 백업을 복원할까요?",
+                "¿Importar %d tareas y reemplazar tus %d tareas actuales? ¿Restaurar esta copia?");
+        put("importdone", "已匯入 %d 件任務", "已导入 %d 件任务", "Imported %d tasks",
+                "%d 件のタスクを読み込みました", "작업 %d개를 가져왔습니다", "Se importaron %d tareas");
+        put("backupfail", "備份處理失敗，請再試一次", "备份处理失败，请再试一次",
+                "Backup failed. Please try again.", "バックアップに失敗しました。もう一度お試しください。",
+                "백업에 실패했습니다. 다시 시도하세요.", "La copia falló. Inténtalo de nuevo.");
+        put("importinvalid", "不是有效的 Tasks 備份檔案", "不是有效的 Tasks 备份文件",
+                "This is not a valid Tasks backup file.", "有効な Tasks バックアップファイルではありません。",
+                "유효한 Tasks 백업 파일이 아닙니다.", "Este no es un archivo de copia válido de Tasks.");
     }
     private String t(String key) {
         if (lang == 2) {
@@ -428,7 +462,7 @@ public class MainActivity extends Activity {
         YUE.put("darkon", "已開啟");
         YUE.put("darkoff", "已關閉");
         YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同 AI 提問");
-        YUE.put("version", "版本 v2.1.0");
+        YUE.put("version", "版本 v2.2.0");
         YUE.put("previewbadge", "預覽版");
         YUE.put("author", "作者：XIAO KE CHEN");
         YUE.put("contact", "聯絡作者");
@@ -460,6 +494,9 @@ public class MainActivity extends Activity {
         YUE.put("send", "送出");
         YUE.put("thinking", "諗緊…");
         YUE.put("aifail", "AI 連唔上，請檢查網絡或 Key 設定。");
+        YUE.put("clearhistory", "清空歷史記錄");
+        YUE.put("clearhistoryask", "確定清除全部 AI 提問歷史記錄？清除咗冇得復原。");
+        YUE.put("historycleared", "歷史記錄已清除");
         YUE.put("keytitle", "AI API Key（只存手機）");
         YUE.put("keyhint", "貼上 Key，留空用公共 API");
         YUE.put("keysaved", "Key 已儲存（只存手機）");
@@ -480,7 +517,7 @@ public class MainActivity extends Activity {
         YUE.put("downloadfail", "下載更新失敗：%s");
         YUE.put("installfail", "開唔到安裝畫面：%s");
         YUE.put("changelog", "更新日誌");
-        YUE.put("changelogbody", "v2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("changelogbody", "v2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
         YUE.put("themeopt", "主題風格");
         YUE.put("theme0", "奶油黃");
         YUE.put("theme1", "藍色");
@@ -488,6 +525,17 @@ public class MainActivity extends Activity {
         YUE.put("theme3", "紫色");
         YUE.put("theme4", "粉色");
         YUE.put("theme5", "青色");
+        YUE.put("swipecomplete", "完成");
+        YUE.put("swipeuncomplete", "取消完成");
+        YUE.put("taskdeleted", "已刪除任務");
+        YUE.put("exportbackup", "匯出備份");
+        YUE.put("importbackup", "匯入備份");
+        YUE.put("backupdetail", "JSON");
+        YUE.put("exportdone", "備份已匯出");
+        YUE.put("importask", "將會匯入 %d 件任務，並取代而家嘅 %d 件任務。確定要還原呢份備份嗎？");
+        YUE.put("importdone", "已匯入 %d 件任務");
+        YUE.put("backupfail", "備份處理失敗，請再試一次");
+        YUE.put("importinvalid", "唔係有效嘅 Tasks 備份檔案");
     }
     // ---------- theme ----------
     private int textC() { return dark ? 0xFFE8EAED : 0xFF202124; }
@@ -731,6 +779,16 @@ public class MainActivity extends Activity {
             pendingUpdateApk = null;
             try { installApk(apk); } catch (Exception ignored) { }
         }
+        TodayTasksWidget.updateAll(this);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_EXPORT_BACKUP) exportBackupTo(uri);
+        else if (requestCode == REQ_IMPORT_BACKUP) importBackupFrom(uri);
     }
 
     // Edge-to-edge (Android 15+/17, targetSdk 35): keep content clear of the
@@ -756,9 +814,74 @@ public class MainActivity extends Activity {
 
     // ---------- main UI (Google Tasks style) ----------
     private void build() {
-        if (settingsAnims != null) {
-            for (ObjectAnimator a : settingsAnims) a.cancel();
-            settingsAnims = null;
+        setContentView(buildRoot());
+    }
+
+    /**
+     * Smooth rebuild for language / theme / dark-mode switches: the old
+     * screen stays opaque on top and fades out over the already-built new
+     * screen, so the window background never shows through. (Previously
+     * setLanguage rebuilt, then set the new screen alpha 0 and faded it
+     * in over the light-theme window background: a white flash in dark
+     * mode, a blink in light mode.)
+     */
+    private void rebuildWithCrossfade() {
+        final FrameLayout old = rootFrame;
+        if (old == null || old.getParent() == null) { build(); return; }
+        final int gen = ++crossfadeGen;
+        // Keep the scroll position so the fade does not jump to the top.
+        int scrollY = 0;
+        if (old.getChildCount() > 0 && old.getChildAt(0) instanceof ScrollView) {
+            scrollY = ((ScrollView) old.getChildAt(0)).getScrollY();
+        }
+        old.animate().cancel();
+        old.setAlpha(1f);
+        final FrameLayout next = buildRoot(); // rootFrame now points to next
+        next.setAlpha(1f);
+        if (scrollY > 0 && next.getChildCount() > 0
+                && next.getChildAt(0) instanceof ScrollView) {
+            final ScrollView nextScroll = (ScrollView) next.getChildAt(0);
+            final int y = scrollY;
+            nextScroll.post(() -> nextScroll.scrollTo(0, y));
+        }
+        final FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(bgC());
+        // All synchronous on the UI thread: no frame is drawn between
+        // detaching the old screen and re-adding it on top of the new one.
+        setContentView(container);
+        container.addView(next, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // After a previous crossfade, old is still a child of that
+        // crossfade's container; addView would throw IllegalStateException
+        // ("child already has a parent") and crash on the second switch.
+        if (old.getParent() instanceof ViewGroup) {
+            ((ViewGroup) old.getParent()).removeView(old);
+        }
+        container.addView(old, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Transparent blocker on top: old-screen buttons must not take
+        // taps (e.g. a double-tap reopening the picker) while fading.
+        final View blocker = new View(this);
+        blocker.setClickable(true);
+        container.addView(blocker, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        old.animate().alpha(0f).setDuration(220)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    if (gen != crossfadeGen) return;
+                    container.removeView(blocker);
+                    container.removeView(old);
+                    old.setAlpha(1f);
+                }).start();
+    }
+
+    private FrameLayout buildRoot() {
+        if (getWindow() != null) {
+            getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(bgC()));
         }
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(bgC());
@@ -776,8 +899,7 @@ public class MainActivity extends Activity {
             root.setPadding(72, 96, 72, 280);
             addSettingsContent(root);
             addBottomNav();
-            setContentView(rootFrame);
-            return;
+            return rootFrame;
         }
 
         // header
@@ -791,7 +913,7 @@ public class MainActivity extends Activity {
         themeBtn.setOnClickListener(v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
-            build();
+            rebuildWithCrossfade();
         });
         head.addView(themeBtn);
         root.addView(head);
@@ -918,8 +1040,8 @@ public class MainActivity extends Activity {
         addBottomNav();
         addFab();
 
-        setContentView(rootFrame);
         refreshList();
+        return rootFrame;
     }
 
 
@@ -1068,6 +1190,7 @@ public class MainActivity extends Activity {
             cell.addView(label, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0));
             cell.setOnClickListener(v -> {
+                if (idx == 1 && selectedTab != 1) animateSettingsEntry = true;
                 selectedTab = idx;
                 if (idx == 0) { filter = "all"; build(); }
                 else build();
@@ -1467,22 +1590,7 @@ public class MainActivity extends Activity {
 
         CheckBox cb = new CheckBox(this);
         cb.setChecked(task.done);
-        cb.setOnCheckedChangeListener((button, checked) -> {
-            task.done = checked;
-            if (checked && task.repeat > 0 && task.due > 0) {
-                Calendar c = Calendar.getInstance();
-                c.setTimeInMillis(task.due);
-                if (task.repeat == 1) c.add(Calendar.DAY_OF_YEAR, 1);
-                else if (task.repeat == 2) c.add(Calendar.WEEK_OF_YEAR, 1);
-                else c.add(Calendar.MONTH, 1);
-                Task next = new Task(task.title, task.cat, task.pri,
-                        c.getTimeInMillis(), false, task.repeat, task.sub);
-                tasks.add(0, next);
-                scheduleReminder(next);
-            }
-            save();
-            refreshList();
-        });
+        cb.setOnCheckedChangeListener((button, checked) -> setTaskDone(task, checked));
         item.addView(cb);
 
         LinearLayout mid = new LinearLayout(this);
@@ -1521,16 +1629,332 @@ public class MainActivity extends Activity {
                 }, t("cancel"), null, true));
         item.addView(delBtn);
 
+        return wrapSwipeRow(task, item);
+    }
+
+    /** Shared complete/uncomplete logic for the checkbox and right-swipe. */
+    private void setTaskDone(Task task, boolean checked) {
+        if (task.done == checked) { refreshList(); return; }
+        task.done = checked;
+        if (checked && task.repeat > 0 && task.due > 0) {
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(task.due);
+            if (task.repeat == 1) c.add(Calendar.DAY_OF_YEAR, 1);
+            else if (task.repeat == 2) c.add(Calendar.WEEK_OF_YEAR, 1);
+            else c.add(Calendar.MONTH, 1);
+            Task next = new Task(task.title, task.cat, task.pri,
+                    c.getTimeInMillis(), false, task.repeat, task.sub);
+            tasks.add(0, next);
+            scheduleReminder(next);
+        }
+        save();
+        refreshList();
+    }
+
+    /**
+     * Swipe actions: right = complete / undo complete (green revealed on
+     * the left), left = delete (red revealed on the right). The row only
+     * intercepts clearly horizontal drags, so vertical scrolling, the
+     * checkbox, edit tap and icon buttons keep working as before.
+     */
+    private View wrapSwipeRow(final Task task, View item) {
+        final SwipeRow row = new SwipeRow(task);
+        TextView doneBg = tv((task.done ? "↩ " : "✓ ")
+                        + t(task.done ? "swipeuncomplete" : "swipecomplete"),
+                16, Color.WHITE, true);
+        doneBg.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        doneBg.setPadding(48, 0, 48, 0);
+        doneBg.setBackground(bg(0xFF188038, 24));
+        row.addView(doneBg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView deleteBg = tv(t("delete") + "  🗑", 16, Color.WHITE, true);
+        deleteBg.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        deleteBg.setPadding(48, 0, 48, 0);
+        deleteBg.setBackground(bg(0xFFD93025, 24));
+        row.addView(deleteBg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        deleteBg.setVisibility(View.GONE);
+        row.doneBg = doneBg;
+        row.deleteBg = deleteBg;
+        row.addView(item, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.foreground = item;
         LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
         p.setMargins(0, 0, 0, 16);
-        item.setLayoutParams(p);
-        return item;
+        row.setLayoutParams(p);
+        return row;
+    }
+
+    private class SwipeRow extends FrameLayout {
+        final Task task;
+        View foreground, doneBg, deleteBg;
+        float downX, downY;
+        boolean swiping, decided;
+        final int touchSlop;
+
+        SwipeRow(Task task) {
+            super(MainActivity.this);
+            this.task = task;
+            touchSlop = ViewConfiguration.get(MainActivity.this)
+                    .getScaledTouchSlop();
+            setClickable(true); // receive drags starting on card padding
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getX();
+                    downY = e.getY();
+                    swiping = false;
+                    decided = false;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (!decided) {
+                        float dx = e.getX() - downX;
+                        float dy = e.getY() - downY;
+                        if (Math.abs(dx) > touchSlop
+                                && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                            swiping = true;
+                            decided = true;
+                            if (getParent() != null) {
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                            }
+                            return true;
+                        } else if (Math.abs(dy) > touchSlop
+                                && Math.abs(dy) >= Math.abs(dx)) {
+                            decided = true; // vertical: let the page scroll
+                        }
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    swiping = false;
+                    decided = false;
+                    break;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!swiping || foreground == null) return super.onTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - downX;
+                    // Slight resistance past the trigger point.
+                    float limit = getWidth() * 0.85f;
+                    if (dx > limit) dx = limit + (dx - limit) * 0.25f;
+                    if (dx < -limit) dx = -limit + (dx + limit) * 0.25f;
+                    if (doneBg != null) {
+                        doneBg.setVisibility(dx > 0 ? View.VISIBLE : View.GONE);
+                    }
+                    if (deleteBg != null) {
+                        deleteBg.setVisibility(dx < 0 ? View.VISIBLE : View.GONE);
+                    }
+                    foreground.setTranslationX(dx);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    float dx = e.getX() - downX;
+                    float threshold = Math.max(220f, getWidth() * 0.32f);
+                    swiping = false;
+                    decided = false;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    if (dx >= threshold) {
+                        foreground.animate().translationX(getWidth())
+                                .setDuration(160)
+                                .withEndAction(() -> setTaskDone(task, !task.done))
+                                .start();
+                    } else if (dx <= -threshold) {
+                        foreground.animate().translationX(-getWidth())
+                                .setDuration(160)
+                                .withEndAction(() -> {
+                                    tasks.remove(task);
+                                    save();
+                                    refreshList();
+                                    Toast.makeText(MainActivity.this,
+                                            t("taskdeleted"),
+                                            Toast.LENGTH_SHORT).show();
+                                })
+                                .start();
+                    } else {
+                        foreground.animate().translationX(0f)
+                                .setDuration(160).start();
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    swiping = false;
+                    decided = false;
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    foreground.animate().translationX(0f)
+                            .setDuration(160).start();
+                    return true;
+            }
+            return true;
+        }
     }
 
     private boolean containsAny(String s, String... keys) {
         for (String k : keys) if (s.contains(k)) return true;
         return false;
+    }
+
+
+    // ---------- JSON backup export / import (Storage Access Framework) ----------
+    // Backup contains tasks only: API keys and AI history are never exported.
+    private void startExportBackup() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        String name = "tasks-backup-" + new SimpleDateFormat(
+                "yyyyMMdd-HHmm", Locale.ROOT).format(new Date()) + ".json";
+        intent.putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(intent, REQ_EXPORT_BACKUP);
+        } catch (Exception e) {
+            Toast.makeText(this, t("backupfail"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startImportBackup() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/json", "text/plain", "application/octet-stream"});
+        try {
+            startActivityForResult(intent, REQ_IMPORT_BACKUP);
+        } catch (Exception e) {
+            Toast.makeText(this, t("backupfail"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String backupJson() throws Exception {
+        org.json.JSONObject root = new org.json.JSONObject();
+        root.put("app", "Tasks");
+        root.put("package", "online.xkcblog.app");
+        root.put("backupVersion", 1);
+        root.put("appVersion", currentVersionName());
+        root.put("exportedAt", System.currentTimeMillis());
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (Task task : tasks) {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("title", task.title);
+            o.put("category", task.cat);
+            o.put("priority", task.pri);
+            o.put("due", task.due);
+            o.put("done", task.done);
+            o.put("repeat", task.repeat);
+            o.put("subtasks", task.sub);
+            arr.put(o);
+        }
+        root.put("tasks", arr);
+        return root.toString(2);
+    }
+
+    private void exportBackupTo(Uri uri) {
+        OutputStream out = null;
+        try {
+            try {
+                out = getContentResolver().openOutputStream(uri, "wt");
+            } catch (Exception ignored) {
+                out = getContentResolver().openOutputStream(uri);
+            }
+            if (out == null) throw new java.io.IOException("no output stream");
+            out.write(backupJson().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            Toast.makeText(this, t("exportdone"), Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, t("backupfail"), Toast.LENGTH_LONG).show();
+        } finally {
+            if (out != null) {
+                try { out.close(); } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    private void importBackupFrom(Uri uri) {
+        InputStream in = null;
+        try {
+            in = getContentResolver().openInputStream(uri);
+            if (in == null) throw new java.io.IOException("no input stream");
+            StringBuilder sb = new StringBuilder();
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(in, StandardCharsets.UTF_8));
+            char[] buf = new char[8192];
+            int n;
+            while ((n = reader.read(buf)) > 0) {
+                sb.append(buf, 0, n);
+                if (sb.length() > 10 * 1024 * 1024) {
+                    throw new IllegalArgumentException("backup too large");
+                }
+            }
+            final ArrayList<Task> imported = parseBackupJson(sb.toString());
+            if (imported == null) {
+                Toast.makeText(this, t("importinvalid"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            showMessageDialog(t("importbackup"),
+                    String.format(t("importask"), imported.size(), tasks.size()),
+                    t("importbackup"), () -> {
+                        tasks.clear();
+                        tasks.addAll(imported);
+                        save(); // also refreshes the widget
+                        for (Task task : tasks) scheduleReminder(task);
+                        build();
+                        Toast.makeText(this,
+                                String.format(t("importdone"), imported.size()),
+                                Toast.LENGTH_LONG).show();
+                    }, t("cancel"), null, false);
+        } catch (Exception e) {
+            Toast.makeText(this, t("importinvalid"), Toast.LENGTH_LONG).show();
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    /** Accepts the exported object form and a bare task array. Null = invalid. */
+    private ArrayList<Task> parseBackupJson(String text) {
+        try {
+            String trimmed = text == null ? "" : text.trim();
+            org.json.JSONArray arr;
+            if (trimmed.startsWith("[")) {
+                arr = new org.json.JSONArray(trimmed);
+            } else {
+                org.json.JSONObject root = new org.json.JSONObject(trimmed);
+                arr = root.optJSONArray("tasks");
+                if (arr == null) return null;
+            }
+            ArrayList<Task> out = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String title = o.optString("title", "").trim();
+                if (title.isEmpty()) continue;
+                out.add(new Task(title,
+                        clamp(o.optInt("category", o.optInt("cat", 0)), 0, 4),
+                        clamp(o.optInt("priority", o.optInt("pri", 1)), 0, 2),
+                        Math.max(0L, o.optLong("due", 0L)),
+                        o.optBoolean("done", false),
+                        clamp(o.optInt("repeat", 0), 0, 3),
+                        o.optString("subtasks", o.optString("sub", ""))));
+            }
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // ---------- persistence ----------
@@ -1546,6 +1970,7 @@ public class MainActivity extends Activity {
                     .append(esc(task.sub)).append('\n');
         }
         prefs().edit().putString("data3", sb.toString()).apply();
+        TodayTasksWidget.updateAll(this);
     }
 
     private String esc(String s) {
@@ -1601,25 +2026,105 @@ public class MainActivity extends Activity {
     }
 
     // ---------- system calendar ----------
+    // Prefer a local / on-device system calendar. A Google account calendar
+    // is only a last resort, never the default just because it is primary.
+    private long[] pickLocalCalendar(String[] nameOut) {
+        long bestId = -1;
+        int bestScore = -1;
+        String bestName = "";
+        Cursor cur = getContentResolver().query(
+                CalendarContract.Calendars.CONTENT_URI,
+                new String[]{CalendarContract.Calendars._ID,
+                        CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                        CalendarContract.Calendars.ACCOUNT_NAME,
+                        CalendarContract.Calendars.ACCOUNT_TYPE,
+                        CalendarContract.Calendars.IS_PRIMARY,
+                        CalendarContract.Calendars.VISIBLE,
+                        CalendarContract.Calendars.SYNC_EVENTS,
+                        CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL},
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=500",
+                null, null);
+        if (cur != null) {
+            while (cur.moveToNext()) {
+                String accountType = cur.getString(3);
+                boolean isLocal = CalendarContract.ACCOUNT_TYPE_LOCAL.equals(accountType);
+                boolean isGoogle = "com.google".equals(accountType);
+                int score;
+                if (isLocal) score = 3000;              // on-device local calendar
+                else if (!isGoogle) score = 2000;       // OEM / system / other on-device
+                else score = 0;                          // Google: last resort only
+                if (cur.getInt(5) == 1) score += 200;    // visible in calendar app
+                if (cur.getInt(4) == 1) score += 50;     // primary within its tier
+                if (cur.getInt(6) == 1) score += 10;
+                score += Math.min(cur.getInt(7), 800) / 100;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestId = cur.getLong(0);
+                    bestName = cur.getString(1);
+                    if (bestName == null || bestName.isEmpty()) bestName = cur.getString(2);
+                }
+            }
+            cur.close();
+        }
+        // No local/system calendar at all (only Google, or none): create an
+        // on-device local "Tasks" calendar so events stay on the phone.
+        if (bestScore < 2000) {
+            long created = createLocalCalendar();
+            if (created >= 0) {
+                nameOut[0] = "Tasks";
+                return new long[]{created};
+            }
+        }
+        if (bestId >= 0) {
+            // Make sure the chosen local/system calendar is shown.
+            try {
+                ContentValues vis = new ContentValues();
+                vis.put(CalendarContract.Calendars.VISIBLE, 1);
+                vis.put(CalendarContract.Calendars.SYNC_EVENTS, 1);
+                getContentResolver().update(
+                        android.content.ContentUris.withAppendedId(
+                                CalendarContract.Calendars.CONTENT_URI, bestId),
+                        vis, null, null);
+            } catch (Exception ignored) {
+            }
+        }
+        nameOut[0] = bestName == null ? "" : bestName;
+        return new long[]{bestId};
+    }
+
+    private long createLocalCalendar() {
+        try {
+            Uri.Builder builder = CalendarContract.Calendars.CONTENT_URI.buildUpon();
+            builder.appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true");
+            builder.appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, "Tasks");
+            builder.appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE,
+                    CalendarContract.ACCOUNT_TYPE_LOCAL);
+            ContentValues cv = new ContentValues();
+            cv.put(CalendarContract.Calendars.ACCOUNT_NAME, "Tasks");
+            cv.put(CalendarContract.Calendars.ACCOUNT_TYPE,
+                    CalendarContract.ACCOUNT_TYPE_LOCAL);
+            cv.put(CalendarContract.Calendars.NAME, "Tasks");
+            cv.put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, "Tasks");
+            cv.put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF1C7BDD);
+            cv.put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+                    CalendarContract.Calendars.CAL_ACCESS_OWNER);
+            cv.put(CalendarContract.Calendars.OWNER_ACCOUNT, "Tasks");
+            cv.put(CalendarContract.Calendars.VISIBLE, 1);
+            cv.put(CalendarContract.Calendars.SYNC_EVENTS, 1);
+            cv.put(CalendarContract.Calendars.CALENDAR_TIME_ZONE,
+                    TimeZone.getDefault().getID());
+            Uri uri = getContentResolver().insert(builder.build(), cv);
+            if (uri != null) return Long.parseLong(uri.getLastPathSegment());
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
     private void addToCalendar(Task task) {
         try {
-            long calId = -1;
-            String calName = "";
-            Cursor cur = getContentResolver().query(
-                    CalendarContract.Calendars.CONTENT_URI,
-                    new String[]{CalendarContract.Calendars._ID,
-                            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME},
-                    CalendarContract.Calendars.VISIBLE + "=1 AND "
-                            + CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=500",
-                    null,
-                    CalendarContract.Calendars.IS_PRIMARY + " DESC");
-            if (cur != null) {
-                if (cur.moveToFirst()) {
-                    calId = cur.getLong(0);
-                    calName = cur.getString(1);
-                }
-                cur.close();
-            }
+            String[] nameOut = {""};
+            long calId = pickLocalCalendar(nameOut)[0];
+            String calName = nameOut[0];
             if (calId < 0) {
                 Toast.makeText(this, t("nocal"), Toast.LENGTH_LONG).show();
                 return;
@@ -1667,57 +2172,14 @@ public class MainActivity extends Activity {
         setHead.addView(setTitle);
         page.addView(setHead);
 
-        // waving vector logo (SVG converted to VectorDrawable) + sparkles.
-        // Rotation swings around the bottom centre, like a waving hand.
-        FrameLayout waveBox = new FrameLayout(this);
-        final ImageView wave = new ImageView(this);
-        wave.setImageResource(R.drawable.ic_tasks_check);
-        wave.setContentDescription("Tasks");
-        FrameLayout.LayoutParams waveLp = new FrameLayout.LayoutParams(320, 320);
-        waveLp.gravity = Gravity.CENTER;
-        waveBox.addView(wave, waveLp);
-        final ImageView sparkleL = new ImageView(this);
-        sparkleL.setImageResource(R.drawable.ic_sparkle);
-        FrameLayout.LayoutParams spLpL = new FrameLayout.LayoutParams(84, 84);
-        spLpL.gravity = Gravity.CENTER;
-        spLpL.setMargins(0, 0, 360, 190);
-        waveBox.addView(sparkleL, spLpL);
-        final ImageView sparkleR = new ImageView(this);
-        sparkleR.setImageResource(R.drawable.ic_sparkle);
-        FrameLayout.LayoutParams spLpR = new FrameLayout.LayoutParams(64, 64);
-        spLpR.gravity = Gravity.CENTER;
-        spLpR.setMargins(360, 0, 0, 150);
-        waveBox.addView(sparkleR, spLpR);
-        page.addView(waveBox, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT, 360, 0),
-                0, 24, 0, 0));
-
-        final ObjectAnimator waveAnim = ObjectAnimator.ofFloat(wave, "rotation", -14f, 14f);
-        waveAnim.setDuration(650);
-        waveAnim.setRepeatCount(ValueAnimator.INFINITE);
-        waveAnim.setRepeatMode(ValueAnimator.REVERSE);
-        waveAnim.setInterpolator(new AccelerateDecelerateInterpolator());
-        final ObjectAnimator sparkleAnimL = ObjectAnimator.ofFloat(sparkleL, "rotation", 0f, 90f);
-        sparkleAnimL.setDuration(1400);
-        sparkleAnimL.setRepeatCount(ValueAnimator.INFINITE);
-        sparkleAnimL.setRepeatMode(ValueAnimator.REVERSE);
-        sparkleAnimL.setInterpolator(new AccelerateDecelerateInterpolator());
-        final ObjectAnimator sparkleAnimR = ObjectAnimator.ofFloat(sparkleR, "alpha", 0.35f, 1f);
-        sparkleAnimR.setDuration(900);
-        sparkleAnimR.setRepeatCount(ValueAnimator.INFINITE);
-        sparkleAnimR.setRepeatMode(ValueAnimator.REVERSE);
-        sparkleAnimR.setInterpolator(new AccelerateDecelerateInterpolator());
-        wave.post(() -> {
-            wave.setPivotX(wave.getWidth() / 2f);
-            wave.setPivotY(wave.getHeight() * 0.88f);
-            waveAnim.start();
-            sparkleAnimL.start();
-            sparkleAnimR.start();
-        });
-        settingsAnims = new ObjectAnimator[]{waveAnim, sparkleAnimL, sparkleAnimR};
+        // static new logo at the top of Settings (no animation)
+        LinearLayout.LayoutParams settingsLogoLp = lp(dp(72), dp(72), 0);
+        settingsLogoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(logoView(72), margins(settingsLogoLp, 0, 28, 0, 4));
 
         TextView sub = tv(t("settingsub"), 15, mutedC(), false);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(24, 8, 24, 36);
+        sub.setPadding(24, 16, 24, 36);
         page.addView(sub);
 
         // one card holding every settings row
@@ -1735,15 +2197,22 @@ public class MainActivity extends Activity {
                 t(dark ? "darkon" : "darkoff"), v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
-            build();
+            rebuildWithCrossfade();
         });
         settingRow(card, R.drawable.ic_star, t("themeopt"), t("theme" + themeIdx), v -> themeDialog());
+        settingRow(card, R.drawable.ic_upload, t("exportbackup"), t("backupdetail"), v -> startExportBackup());
+        settingRow(card, R.drawable.ic_download, t("importbackup"), t("backupdetail"), v -> startImportBackup());
         settingRow(card, R.drawable.ic_book, t("tutorial"), "", v -> onboarding());
         settingRow(card, R.drawable.ic_download, t("updateopt"), currentVersionName(), v -> checkForUpdate());
         settingRow(card, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
 
-        page.setAlpha(0f);
-        page.animate().alpha(1f).setDuration(240).start();
+        if (animateSettingsEntry) {
+            animateSettingsEntry = false;
+            page.setAlpha(0f);
+            page.animate().alpha(1f).setDuration(240).start();
+        } else {
+            page.setAlpha(1f);
+        }
     }
 
     /** One tappable settings row: label on the left, detail + chevron on the right. */
@@ -1755,7 +2224,7 @@ public class MainActivity extends Activity {
         row.setPadding(36, 34, 28, 34);
         row.setBackground(bg(chipC(), 28));
         row.setOnClickListener(v -> { morphPop(row); action.onClick(v); });
-        ImageView rowIcon = icon(iconRes, 76, accent());
+        ImageView rowIcon = icon(iconRes, 56, accent());
         row.addView(rowIcon);
         TextView rowLabel = tv(label, 17, textC(), false);
         rowLabel.setPadding(28, 0, 0, 0);
@@ -1766,7 +2235,7 @@ public class MainActivity extends Activity {
             d.setPadding(16, 0, 8, 0);
             row.addView(d);
         }
-        row.addView(icon(R.drawable.ic_chevron_right, 64, mutedC()));
+        row.addView(icon(R.drawable.ic_chevron_right, 48, mutedC()));
         parent.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
     }
@@ -2032,12 +2501,18 @@ public class MainActivity extends Activity {
     }
 
     // ---------- about page + privacy policy / terms ----------
-    private ImageView logoView() { return logoView(420); }
-    private ImageView logoView(int size) {
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+    private ImageView logoView() { return logoView(80); } // onboarding: 80dp
+    private ImageView logoView(int sizeDp) {
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_tasks_check);
+        logo.setImageResource(R.drawable.ic_app_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        int px = dp(sizeDp);
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(px, px);
+        logoParams.gravity = Gravity.CENTER_HORIZONTAL;
+        logo.setLayoutParams(logoParams);
         return logo;
     }
 
@@ -2059,10 +2534,9 @@ public class MainActivity extends Activity {
         page.setPadding(72, 84, 72, 72);
         page.setBackgroundColor(bgC());
 
-        LinearLayout.LayoutParams logoLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        LinearLayout.LayoutParams logoLp = lp(dp(96), dp(96), 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(logoView(560), logoLp);
+        page.addView(logoView(96), logoLp);
 
         TextView name = tv("Tasks", 32, textC(), true);
         name.setGravity(Gravity.CENTER);
@@ -2109,6 +2583,8 @@ public class MainActivity extends Activity {
                 "https://discord.gg/HXvrd55UXW"));
         contactRow.addView(contactItem(R.drawable.ic_telegram, "Telegram", 0,
                 "https://t.me/kechen_chat_home"));
+        contactRow.addView(contactItem(R.drawable.ic_github, "GitHub", textC(),
+                "https://github.com/shihaobaoya1/xkc-tasks"));
         page.addView(contactRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 36));
 
@@ -2284,9 +2760,10 @@ public class MainActivity extends Activity {
                     + (i == themeIdx ? " ✓" + t("current") : "");
         }
         showPickDialog(t("themeopt"), items, themeIdx, w -> {
+            if (w == themeIdx) return;
             themeIdx = w;
             prefs().edit().putInt("themeIdx", themeIdx).apply();
-            build();
+            rebuildWithCrossfade();
         });
     }
 
@@ -2304,13 +2781,10 @@ public class MainActivity extends Activity {
     }
 
     private void setLanguage(int idx) {
+        if (idx == lang) return; // already this language: no rebuild, no flash
         lang = idx;
         prefs().edit().putInt("langIdx", lang).apply();
-        build();
-        if (rootFrame != null) {
-            rootFrame.setAlpha(0f);
-            rootFrame.animate().alpha(1f).setDuration(280).start();
-        }
+        rebuildWithCrossfade();
     }
 
     private void statsPage() {
@@ -2335,9 +2809,8 @@ public class MainActivity extends Activity {
         page.setPadding(72, 84, 72, 72);
         page.setBackgroundColor(bgC());
 
-        ImageView logo = logoView();
-        LinearLayout.LayoutParams logoLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        ImageView logo = logoView(); // 80dp
+        LinearLayout.LayoutParams logoLp = lp(dp(80), dp(80), 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(logo, logoLp);
 
@@ -2430,14 +2903,12 @@ public class MainActivity extends Activity {
             b.setTextSize(17);
             b.setPadding(48, 24, 48, 24);
             b.setOnClickListener(v -> {
-                lang = idx;
-                prefs().edit().putInt("langIdx", lang).apply();
-                build(); // main UI behind the dialog switches immediately
-                page.animate().alpha(0.25f).setDuration(140)
-                        .withEndAction(() -> {
-                            render.run();
-                            page.animate().alpha(1f).setDuration(220).start();
-                        }).start();
+                if (idx != lang) {
+                    lang = idx;
+                    prefs().edit().putInt("langIdx", lang).apply();
+                    build(); // main UI behind the dialog switches immediately
+                }
+                render.run(); // in place, no alpha dip / flash
             });
             langBtns[idx] = b;
             langBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2539,6 +3010,15 @@ public class MainActivity extends Activity {
         page.setBackgroundColor(bgC());
         page.setPadding(56, 84, 56, 40);
 
+        final LinearLayout chat = new LinearLayout(this);
+        chat.setOrientation(LinearLayout.VERTICAL);
+        chat.setPadding(8, 24, 8, 24);
+        final ScrollView chatScroll = new ScrollView(this);
+        chatScroll.addView(chat);
+        // Bumped when history is cleared, so a late AI reply does not
+        // resurrect a cleared conversation.
+        final int[] historyGen = {0};
+
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -2550,17 +3030,35 @@ public class MainActivity extends Activity {
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView keyBtn = tv("Key", 15, accent(), true);
         compoundIcon(keyBtn, R.drawable.ic_key, accent());
-        keyBtn.setPadding(24, 12, 24, 12);
+        keyBtn.setPadding(24, 12, 12, 12);
         keyBtn.setOnClickListener(v -> keyDialog());
         head.addView(keyBtn);
+        // Clear-history button to the right of the API Key button.
+        TextView clearBtn = tv(t("clearhistory"), 15, 0xFFD93025, true);
+        compoundIcon(clearBtn, R.drawable.ic_trash, 0xFFD93025);
+        clearBtn.setPadding(12, 12, 12, 12);
+        clearBtn.setOnClickListener(v -> showMessageDialog(t("clearhistory"),
+                t("clearhistoryask"), t("clearhistory"), () -> {
+                    historyGen[0]++;
+                    clearAiHistory();
+                    chat.removeAllViews();
+                    Toast.makeText(this, t("historycleared"),
+                            Toast.LENGTH_SHORT).show();
+                }, t("cancel"), null, true));
+        head.addView(clearBtn);
         page.addView(head);
 
-        final LinearLayout chat = new LinearLayout(this);
-        chat.setOrientation(LinearLayout.VERTICAL);
-        chat.setPadding(8, 24, 8, 24);
-        final ScrollView chatScroll = new ScrollView(this);
-        chatScroll.addView(chat);
         page.addView(chatScroll, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // Restore locally saved history so reopening AI Ask keeps it.
+        org.json.JSONArray history = loadAiHistory();
+        for (int i = 0; i < history.length(); i++) {
+            org.json.JSONObject entry = history.optJSONObject(i);
+            if (entry == null) continue;
+            String text = entry.optString("text", "");
+            if (text.isEmpty()) continue;
+            addBubble(chat, chatScroll, text, entry.optBoolean("mine", false));
+        }
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2588,13 +3086,16 @@ public class MainActivity extends Activity {
             if (q.isEmpty()) return;
             input.setText("");
             addBubble(chat, chatScroll, q, true);
+            appendAiHistory(q, true);
             String local = localAnswer(q);
             if (local != null) {
                 addBubble(chat, chatScroll, local, false);
+                appendAiHistory(local, false);
                 return;
             }
             final TextView thinking = addBubble(chat, chatScroll, t("thinking"), false);
             final String question = q;
+            final int gen = historyGen[0];
             new Thread(() -> {
                 String answer;
                 try {
@@ -2604,6 +3105,9 @@ public class MainActivity extends Activity {
                 }
                 final String finalAnswer = answer;
                 runOnUiThread(() -> {
+                    // Save even if the page was closed meanwhile, unless
+                    // the user cleared history while waiting.
+                    if (gen == historyGen[0]) appendAiHistory(finalAnswer, false);
                     thinking.setText(finalAnswer);
                     chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
                 });
@@ -2627,6 +3131,40 @@ public class MainActivity extends Activity {
         chat.addView(bubble);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         return bubble;
+    }
+
+    // ---------- AI Ask history: stored only on this phone ----------
+    private static final String AI_HISTORY_KEY = "aihistory1";
+    private static final int AI_HISTORY_MAX = 100; // messages, oldest trimmed
+
+    private org.json.JSONArray loadAiHistory() {
+        String data = prefs().getString(AI_HISTORY_KEY, "");
+        if (data == null || data.isEmpty()) return new org.json.JSONArray();
+        try {
+            return new org.json.JSONArray(data);
+        } catch (Exception e) {
+            return new org.json.JSONArray(); // corrupted data: start fresh
+        }
+    }
+
+    private void appendAiHistory(String text, boolean mine) {
+        if (text == null || text.isEmpty()) return;
+        try {
+            org.json.JSONArray history = loadAiHistory();
+            org.json.JSONObject entry = new org.json.JSONObject();
+            entry.put("mine", mine);
+            entry.put("text", text);
+            entry.put("ts", System.currentTimeMillis());
+            history.put(entry);
+            while (history.length() > AI_HISTORY_MAX) history.remove(0);
+            prefs().edit().putString(AI_HISTORY_KEY, history.toString()).apply();
+        } catch (Exception ignored) {
+            // History is best-effort; never break asking a question.
+        }
+    }
+
+    private void clearAiHistory() {
+        prefs().edit().remove(AI_HISTORY_KEY).apply();
     }
 
     /** Offline answers for task questions; returns null to ask the AI service. */
