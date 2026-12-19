@@ -12,10 +12,10 @@ Latest: v2.2.0.
 ## 下載 / Download
 
 <p>
-  <a href="https://github.com/shihaobaoya1/xkc-tasks/releases"><img src="https://img.shields.io/badge/GitHub-Releases-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Releases"></a>
-  <a href="https://gitlab.com/fdroid/rfp/-/work_items/5042"><img src="https://img.shields.io/badge/F--Droid-Reviewing-1976D2?style=for-the-badge&logo=f-droid&logoColor=white" alt="F-Droid 審核中"></a>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22online.xkcblog.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fshihaobaoya1%2Fxkc-tasks%22%2C%22author%22%3A%22shihaobaoya1%22%2C%22name%22%3A%22Tasks%22%7D"><img src="https://img.shields.io/badge/Obtainium-Get_it-6A4C93?style=for-the-badge&logo=android&logoColor=white" alt="Get it on Obtainium"></a>
-  <a href="https://github-store.org/app?repo=shihaobaoya1/xkc-tasks"><img src="https://img.shields.io/badge/Komi-Store-263238?style=for-the-badge&logo=android&logoColor=white" alt="Komi Store"></a>
+  <a href="https://github.com/shihaobaoya1/xkc-tasks/releases"><img src="https://raw.githubusercontent.com/Kunzisoft/Github-badge/main/get-it-on-github.png" alt="Get it on GitHub" height="60"></a>
+  <a href="https://gitlab.com/fdroid/rfp/-/work_items/5042"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22online.xkcblog.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fshihaobaoya1%2Fxkc-tasks%22%2C%22author%22%3A%22shihaobaoya1%22%2C%22name%22%3A%22Tasks%22%7D"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
+  <a href="https://github-store.org/app?repo=shihaobaoya1/xkc-tasks"><img src="assets/badge_komi.svg" alt="Get it on Komi Store" height="60"></a>
 </p>
 
 F-Droid 上架申請審核中（RFP #5042）；Obtainium 可自動追蹤 GitHub 更新。
