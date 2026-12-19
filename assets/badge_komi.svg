@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="646" height="250" viewBox="0 0 646 250">
+  <rect x="4" y="4" width="638" height="242" rx="28" fill="#000" stroke="#a6a6a6" stroke-width="4"/>
+  <path d="M70 45 L205 125 L70 205 Z" fill="#fff"/>
+  <circle cx="105" cy="105" r="10" fill="#000"/>
+  <circle cx="140" cy="125" r="10" fill="#000"/>
+  <path d="M82 62 L98 38 L112 64 M118 78 L140 58 L148 88" fill="#fff"/>
+  <text x="235" y="92" font-family="Arial, Helvetica, sans-serif" font-size="42" fill="#fff" letter-spacing="2">GET IT ON</text>
+  <text x="232" y="180" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#fff">Komi Store</text>
+</svg>
