@@ -13,6 +13,7 @@ Latest: v2.2.0.
 
 - GitHub Releases：https://github.com/shihaobaoya1/xkc-tasks/releases
 - F-Droid：上架申請審核中（RFP #5042），通過後可在 F-Droid 商店自動更新。
+- Obtainium：[Get it on Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22online.xkcblog.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fshihaobaoya1%2Fxkc-tasks%22%2C%22author%22%3A%22shihaobaoya1%22%2C%22name%22%3A%22Tasks%22%7D)（自動追蹤 GitHub 更新）
 
 ## 功能 / Features
 
