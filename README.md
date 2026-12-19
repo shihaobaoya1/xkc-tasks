@@ -16,6 +16,7 @@ Latest: v2.2.0.
   <a href="https://gitlab.com/fdroid/rfp/-/work_items/5042"><img src="https://img.shields.io/badge/F--Droid-Reviewing-1976D2?style=for-the-badge&logo=f-droid&logoColor=white" alt="F-Droid 審核中"></a>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22online.xkcblog.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fshihaobaoya1%2Fxkc-tasks%22%2C%22author%22%3A%22shihaobaoya1%22%2C%22name%22%3A%22Tasks%22%7D"><img src="https://img.shields.io/badge/Obtainium-Get_it-6A4C93?style=for-the-badge&logo=android&logoColor=white" alt="Get it on Obtainium"></a>
   <a href="https://github-store.org/app?repo=shihaobaoya1/xkc-tasks"><img src="https://img.shields.io/badge/GitHub-Store-0969DA?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Store"></a>
+  <a href="https://github-store.org/app?repo=shihaobaoya1/xkc-tasks"><img src="https://img.shields.io/badge/Komi-Store-263238?style=for-the-badge&logo=android&logoColor=white" alt="Komi Store"></a>
 </p>
 
 F-Droid 上架申請審核中（RFP #5042）；Obtainium 可自動追蹤 GitHub 更新。
