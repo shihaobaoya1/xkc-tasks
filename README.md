@@ -16,6 +16,7 @@ Latest: v2.3.0.
   <a href="https://shihaobaoya1.github.io/xkc-fdroid/repo"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"></a>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22online.xkcblog.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fshihaobaoya1%2Fxkc-tasks%22%2C%22author%22%3A%22shihaobaoya1%22%2C%22name%22%3A%22Tasks%22%7D"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
   <a href="https://github-store.org/app?repo=shihaobaoya1/xkc-tasks"><img src="assets/badge_komi.svg" alt="Get it on Komi Store" height="60"></a>
+  <a href="https://zapstore.dev/apps/online.xkcblog.app"><img src="assets/badge_zapstore.svg" alt="Get it on Zapstore" height="60"></a>
 </p>
 
 ## 功能 / Features

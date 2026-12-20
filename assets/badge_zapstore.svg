@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="646" height="250" viewBox="0 0 646 250">
+  <rect x="4" y="4" width="638" height="242" rx="28" fill="#000" stroke="#a6a6a6" stroke-width="4"/>
+  <path d="M150 30 L70 140 L125 140 L100 220 L195 105 L138 105 Z" fill="#f7b500"/>
+  <text x="235" y="92" font-family="Arial, Helvetica, sans-serif" font-size="42" fill="#fff" letter-spacing="2">GET IT ON</text>
+  <text x="232" y="180" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#fff">Zapstore</text>
+</svg>
