@@ -20,6 +20,8 @@ Latest: v2.2.0.
 
 F-Droid 上架申請審核中（RFP #5042）；Obtainium 可自動追蹤 GitHub 更新。
 
+自建 F-Droid 倉庫（在 F-Droid / Droid-ify 中加入即可安裝更新）：[https://shihaobaoya1.github.io/xkc-fdroid/repo](https://shihaobaoya1.github.io/xkc-fdroid/repo)
+
 ## 功能 / Features
 
 - 首頁大字時鐘：年月日星期幾，時分秒即時跳動
