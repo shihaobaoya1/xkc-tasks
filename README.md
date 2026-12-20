@@ -4,10 +4,10 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v2.2.0（2026-12-19）**
-全新藍色清單 Logo、任務滑動完成／刪除、桌面小工具、備份匯出／匯入、AI 歷史記錄、加入本機日曆優先。
+**最新版本：v2.3.0（2026-12-20）**
+全 App 毛玻璃、開屏嚮導選主題色、AI 提問日曆解析、設定添加桌面小組件、取消子任務、正式版簽名。
 
-Latest: v2.2.0.
+Latest: v2.3.0.
 
 ## 下載 / Download
 
@@ -21,7 +21,7 @@ Latest: v2.2.0.
 ## 功能 / Features
 
 - 首頁大字時鐘：年月日星期幾，時分秒即時跳動
-- 離線待辦：新增、勾選完成、刪除確認、點任務編輯、子任務
+- 離線待辦：新增、勾選完成、刪除確認、點任務編輯
 - 任務左右滑動：右滑完成／取消完成，左滑刪除
 - 桌面小工具：顯示今日到期未完成任務，點一下打開 App
 - 備份匯出／匯入 JSON，不含 API Key 與 AI 歷史記錄
@@ -29,12 +29,14 @@ Latest: v2.2.0.
 - 篩選（全部／今天／已逾期／各分類／已完成）、搜尋、統計
 - 重複任務（每天／每週／每月），完成時自動產生下一件
 - 加入本機／系統日曆優先並提前 10 分鐘提醒，不再預設加入 Google 帳戶日曆
-- AI 提問聊天頁：支援 DeepSeek／OpenAI／Gemini（Key 只存手機本地）；未填 Key 時使用公共 AI API；保留歷史記錄，可清空
+- AI 提問聊天頁：支援 DeepSeek／OpenAI／Gemini（Key 只存手機本地）；未填 Key 時使用公共 AI API；保留歷史記錄，可清空；跟 AI 說「明天9點開會」可解析日期建立任務並加入本機日曆
 - 七大語言加國旗：简体中文🇨🇳（第一列，首次預設簡體）、繁體中文🇹🇼、粵語🇭🇰、English🇬🇧、日本語🇯🇵、한국어🇰🇷、Español🇪🇸；切換語言平滑過渡，不閃屏
-- 六種主題風格可切換：奶油黃、藍色、綠色、紫色、粉色、青色
+- 六種主題風格可切換：奶油黃、藍色、綠色、紫色、粉色、青色；開屏嚮導可選主題色
+- 全 App 毛玻璃效果
+- 設定裡可添加桌面小組件
 - morphicons 線條圖標：所有選項都有圖標，中等大小，底部菜單切換帶彈簧變形動畫
 - 分類／優先級／重複選擇改圓角主題彈窗，每行帶圖標，選中打勾
-- 設定底部菜單分頁，App 內檢查更新與更新日誌
+- 設定底部菜單分頁；檢查更新與重新看新手教學在設定 → 關於 Tasks 裡
 - 開屏教學、深色模式、關於頁面（版本、作者、更新日誌、隱私權政策、用戶協議、聯絡作者官方圖標，含 GitHub 連結）
 - 最低支援 Android 7.0（API 24）
 
@@ -59,8 +61,8 @@ AI questions are sent to the AI service you selected (or a public AI API).
 
 ```bash
 cd xkc-app
-gradle assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+gradle assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 `local.properties` 請自行建立，內容指向你自己的 Android SDK 路徑，不要提交到 Git。
@@ -71,4 +73,4 @@ MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE
 
 ## 版本 / Version
 
-v2.2.0（2026-12-19）
+v2.3.0（2026-12-20）
