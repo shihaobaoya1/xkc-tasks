@@ -43,7 +43,6 @@ Latest: v2.2.0.
 - X：https://x.com/shihaobaoya
 - Discord 服務器：https://discord.gg/HXvrd55UXW
 - Telegram 交流群：https://t.me/kechen_chat_home
-- 問題與交流反饋：https://discord.gg/PjQWq49PHP
 - BUG 提交：https://github.com/shihaobaoya1/xkc-tasks/issues（追蹤 BUG，我們會及時查看）
 
 ## 隱私 / Privacy
