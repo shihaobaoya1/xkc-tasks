@@ -1,0 +1,8 @@
+v2.3.0
+• Onboarding now asks for a theme style, applied instantly
+• Settings: "Add home-screen widget" pins today's-tasks widget in one tap (manual steps if unsupported)
+• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing; adding the widget explains first, with manual steps if the launcher shows no system confirmation
+• Frosted-glass look across the app, readable in dark mode
+• AI Ask parses dates: say "tomorrow 9am meeting" to create the task, set a reminder and add it to the local calendar
+• Release build (not debuggable), same signing key so upgrades install in place
+• Subtasks removed

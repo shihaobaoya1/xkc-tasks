@@ -2,6 +2,24 @@ plugins {
     id 'com.android.application'
 }
 
+// Release signing: keep the SAME signing key as every previous version
+// so users can upgrade in place (in-app update / F-Droid repo /
+// Obtainium all refuse a different signature, and uninstalling loses
+// local data). Previous versions were debug builds signed with the
+// debug key on the build machine, so a local release build reuses that
+// key file (~/.android/debug.keystore) unless keystore.properties
+// points at another key. Switching to a brand-new key WILL break
+// upgrades: read RELEASE-SIGNING.txt before doing that.
+// keystore.properties and *.jks / *.keystore are gitignored; never
+// commit a key file or its password.
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+def debugKeystore = file("${System.getProperty('user.home')}/.android/debug.keystore")
+def hasReleaseKey = keystorePropsFile.exists() || debugKeystore.exists()
+
 android {
     namespace 'online.xkcblog.app'
     compileSdk 35
@@ -10,8 +28,43 @@ android {
         applicationId 'online.xkcblog.app'
         minSdk 24
         targetSdk 35
-        versionCode 8
-        versionName '2.2.0'
+        versionCode 9
+        versionName '2.3.0'
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            } else if (debugKeystore.exists()) {
+                // Same key that signed v1.0.0-v2.2.0 debug builds.
+                storeFile debugKeystore
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Not debuggable: this removes the "debuggable build"
+            // warning in APK checkers and in fdroid update output.
+            debuggable false
+            minifyEnabled false
+            if (hasReleaseKey) {
+                signingConfig signingConfigs.release
+            }
+            // With no key file at all (e.g. F-Droid building from
+            // source) the release APK is left unsigned for the
+            // builder to sign, instead of failing the build.
+        }
+        debug {
+            debuggable true
+        }
     }
 
     compileOptions {

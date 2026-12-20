@@ -9,6 +9,7 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_today_tasks"
     android:previewLayout="@layout/widget_today_tasks"
+    android:previewImage="@mipmap/ic_launcher"
     android:description="@string/widget_description"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

@@ -14,6 +14,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".ReminderReceiver" android:exported="false"/>
+        <receiver android:name=".WidgetPinReceiver" android:exported="false"/>
         <receiver android:name=".TodayTasksWidget" android:exported="false"
             android:label="Tasks">
             <intent-filter>
