@@ -13,14 +13,10 @@ Latest: v2.2.0.
 
 <p>
   <a href="https://github.com/shihaobaoya1/xkc-tasks/releases"><img src="https://raw.githubusercontent.com/Kunzisoft/Github-badge/main/get-it-on-github.png" alt="Get it on GitHub" height="60"></a>
-  <a href="https://gitlab.com/fdroid/rfp/-/work_items/5042"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"></a>
+  <a href="https://shihaobaoya1.github.io/xkc-fdroid/repo"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"></a>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22online.xkcblog.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fshihaobaoya1%2Fxkc-tasks%22%2C%22author%22%3A%22shihaobaoya1%22%2C%22name%22%3A%22Tasks%22%7D"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60"></a>
   <a href="https://github-store.org/app?repo=shihaobaoya1/xkc-tasks"><img src="assets/badge_komi.svg" alt="Get it on Komi Store" height="60"></a>
 </p>
-
-F-Droid 上架申請審核中（RFP #5042）；Obtainium 可自動追蹤 GitHub 更新。
-
-正式 F-Droid 倉庫（在 F-Droid / Droid-ify 中加入即可安裝更新）：[https://shihaobaoya1.github.io/xkc-fdroid/repo](https://shihaobaoya1.github.io/xkc-fdroid/repo)
 
 ## 功能 / Features
 
