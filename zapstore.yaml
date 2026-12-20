@@ -1,0 +1,24 @@
+repository: https://github.com/shihaobaoya1/xkc-tasks
+name: Tasks
+summary: Open-source, offline-first to-do app. No account, data stays on your phone.
+description: |
+  **Tasks** is a free, open-source, serverless to-do app by XIAO KE CHEN.
+  No registration and no cloud: your tasks stay on your phone and work offline.
+
+  - Tasks, categories, priorities, repeats, search and statistics
+  - Swipe right to complete / un-complete, swipe left to delete
+  - Reminders, plus add to your local/system calendar
+  - Ask AI to create a task from a sentence like "meeting tomorrow at 9"
+    (your own DeepSeek / OpenAI / Gemini key stays on the phone)
+  - Home-screen widget for today's tasks
+  - JSON backup export / import (API keys are never included)
+  - Seven languages: 简体中文, 繁體中文, 粵語, English, 日本語, 한국어, Español
+  - Six theme colours, dark mode and a frosted-glass interface
+
+  Check for updates in Settings → About Tasks → Check for updates.
+  Report bugs at https://github.com/shihaobaoya1/xkc-tasks/issues
+license: MIT
+website: https://xkcblog.online
+tags: [productivity]
+icon: ./fastlane/metadata/android/en-US/images/icon.png
+metadata_sources: [fastlane, github]
