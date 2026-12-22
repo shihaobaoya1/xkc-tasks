@@ -4,10 +4,10 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v2.3.0（2026-12-20）**
+**最新版本：v2.4.0（2026-12-22）**
 全 App 毛玻璃、開屏嚮導選主題色、AI 提問日曆解析、設定添加桌面小組件、取消子任務、正式版簽名。
 
-Latest: v2.3.0.
+Latest: v2.4.0.
 
 ## 下載 / Download
 
@@ -74,4 +74,4 @@ MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE
 
 ## 版本 / Version
 
-v2.3.0（2026-12-20）
+v2.4.0（2026-12-22）
