@@ -125,7 +125,7 @@ public class TodayTasksWidget extends AppWidgetProvider {
         for (String line : data.split("\n")) {
             if (line.trim().isEmpty()) continue;
             String[] p = line.split("\u0001", -1);
-            if (p.length < 7) continue;
+            if (p.length < 6) continue; // v2.3.0 removed the 7th (subtask) field
             try {
                 long due = Long.parseLong(p[3]);
                 boolean done = "1".equals(p[4]);
