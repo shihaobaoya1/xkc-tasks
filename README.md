@@ -70,7 +70,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 ## 授權 / License
 
-MIT License，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE CHEN。
+GNU General Public License v3.0，見 [LICENSE](LICENSE)。再發布請保留原作者署名 XIAO KE CHEN，並以相同協議開源。
 
 ## 版本 / Version
 
