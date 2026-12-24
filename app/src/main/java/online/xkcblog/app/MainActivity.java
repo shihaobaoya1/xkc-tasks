@@ -16,6 +16,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.Outline;
+import android.view.ViewOutlineProvider;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -93,6 +95,10 @@ public class MainActivity extends Activity {
     private final ArrayList<Task> tasks = new ArrayList<>();
     private boolean dark = false;
     private int selectedTab = 0;
+    private int prevTab = 0; // tab we came from, for the sliding pill
+    private boolean navShownOnce = false;
+    private boolean lensSettle = false; // squash-settle after a drag
+    private float lensFromX = -1f; // drag release position, for settle
     private int lang = 1; // 0 zh-TW 1 zh-CN (first-use default) 2 yue-HK 3 en 4 ja 5 ko 6 es
     private int themeIdx = 1; // theme style, see THEME_ACCENTS
     private String filter = "all"; // all today overdue done cat0..cat4
@@ -102,6 +108,7 @@ public class MainActivity extends Activity {
     private TextView statsLine;
     private FrameLayout rootFrame;
     private boolean animateSettingsEntry = false; // fade Settings in only on tab switch
+    private boolean animateHomeEntry = true; // stagger home sections on entry
     private int crossfadeGen = 0; // guards stale crossfade end actions
     private File pendingUpdateApk; // downloaded APK waiting for install permission
     private static final int REQ_EXPORT_BACKUP = 4101;
@@ -185,7 +192,14 @@ public class MainActivity extends Activity {
         put("stats", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
         put("langopt", "語言 Language", "语言 Language",
                 "Language", "言語 Language", "언어 Language", "Idioma Language");
-        put("darkopt", "深色模式切換", "深色模式切换", "Dark mode", "ダークモード", "다크 모드", "Modo oscuro");
+        put("darkopt", "深色模式切換", "深色模式切换", "Switch to dark mode",
+                "ダークモードに切替", "다크 모드로 전환", "Cambiar a modo oscuro");
+        put("lightopt", "淺色模式切換", "浅色模式切换", "Switch to light mode",
+                "ライトモードに切替", "라이트 모드로 전환", "Cambiar a modo claro");
+        put("darkcur", "現在：深色", "现在：深色", "Now: Dark",
+                "現在：ダーク", "현재: 다크", "Ahora: oscuro");
+        put("lightcur", "現在：淺色", "现在：浅色", "Now: Light",
+                "現在：ライト", "현재: 라이트", "Ahora: claro");
         put("keyopt", "AI API Key 設定", "AI API Key 设置", "AI API Key settings",
                 "AI API Key 設定", "AI API Key 설정", "Ajustes de API Key");
         put("tutorial", "重新看新手教學", "重新看新手教学", "Replay tutorial",
@@ -204,7 +218,7 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v2.4.0", "版本 v2.4.0", "Version v2.4.0", "バージョン v2.4.0", "버전 v2.4.0", "Versión v2.4.0");
+        put("version", "版本 v2.5.0", "版本 v2.5.0", "Version v2.5.0", "バージョン v2.5.0", "버전 v2.5.0", "Versión v2.5.0");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
@@ -392,12 +406,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
         put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
         put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
         put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
@@ -511,6 +525,9 @@ public class MainActivity extends Activity {
         YUE.put("stats", "統計");
         YUE.put("langopt", "語言 Language");
         YUE.put("darkopt", "深色模式切換");
+        YUE.put("lightopt", "淺色模式切換");
+        YUE.put("darkcur", "而家：深色");
+        YUE.put("lightcur", "而家：淺色");
         YUE.put("keyopt", "AI API Key 設定");
         YUE.put("tutorial", "重新睇新手教學");
         YUE.put("about", "關於 Tasks");
@@ -518,7 +535,7 @@ public class MainActivity extends Activity {
         YUE.put("darkon", "已開啟");
         YUE.put("darkoff", "已關閉");
         YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同 AI 提問");
-        YUE.put("version", "版本 v2.4.0");
+        YUE.put("version", "版本 v2.5.0");
         YUE.put("previewbadge", "預覽版");
         YUE.put("author", "作者：XIAO KE CHEN");
         YUE.put("contact", "聯絡作者");
@@ -579,7 +596,7 @@ public class MainActivity extends Activity {
         YUE.put("downloadfail", "下載更新失敗：%s");
         YUE.put("installfail", "開唔到安裝畫面：%s");
         YUE.put("changelog", "更新日誌");
-        YUE.put("changelogbody", "v2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("changelogbody", "v2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
         YUE.put("themeopt", "主題風格");
         YUE.put("theme0", "奶油黃");
         YUE.put("theme1", "藍色");
@@ -606,7 +623,7 @@ public class MainActivity extends Activity {
     }
     // ---------- theme ----------
     private int textC() { return dark ? 0xFFE8EAED : 0xFF202124; }
-    private int mutedC() { return dark ? 0xFF9AA0A6 : 0xFF5F6368; }
+    private int mutedC() { return dark ? 0xFFB4BAC0 : 0xFF5F6368; }
     private int cardC() { return dark ? 0xFF2D2E30 : 0xFFFFFFFF; }
     // Theme styles: cream yellow / blue / green / purple / pink / teal.
     private static final int[] THEME_ACCENTS =
@@ -619,23 +636,38 @@ public class MainActivity extends Activity {
             {0xFFFFFBEB, 0xFFF8F9FA, 0xFFF4FAF5, 0xFFFAF5FF, 0xFFFFF5F8, 0xFFF2FAFB};
     private static final String[] THEME_DOTS = {"🟡", "🔵", "🟢", "🟣", "🩷", "🩵"};
     private int accent() { return THEME_ACCENTS[themeIdx]; }
+    /** Accent for text/icons sitting on glass: in dark mode the raw
+     *  accent is too dark against the grey bubble (selected tab label
+     *  was nearly invisible), so lift it toward white. */
+    private int accentOnGlass() {
+        return dark ? mixColor(accent(), Color.WHITE, 0.55f) : accent();
+    }
     private int accentSoft() { return dark ? THEME_SOFT_DARK[themeIdx] : THEME_SOFT_LIGHT[themeIdx]; }
-    private int chipC() { return dark ? 0xFF3C4043 : accentSoft(); }
+    private int chipC() {
+        return dark ? 0xFF3C4043 : mixColor(accentSoft(), Color.WHITE, 0.55f);
+    }
     private int bgC() { return dark ? 0xFF202124 : THEME_BG_LIGHT[themeIdx]; }
 
     private GradientDrawable bg(int color, float radius) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
+        // Liquid-glass accent surface: bright top-left sheen falling
+        // into the colour, with a light rim, instead of a flat fill.
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{mixColor(color, Color.WHITE, 0.34f), color,
+                        mixColor(color, Color.BLACK, 0.10f)});
         g.setCornerRadius(radius);
+        g.setStroke(2, withAlpha(Color.WHITE, 0x59));
         return g;
     }
 
-    // ---------- frosted glass ----------
-    // Translucent gradient surfaces with a light edge over a tinted
-    // gradient background with soft colour blobs. This is a translucent
-    // fallback rather than real-time blur: it cannot crash or lag on
-    // unknown phones, and text stays on high-alpha surfaces for contrast
-    // in both light and dark mode.
+    // ---------- liquid glass ----------
+    // Clearer translucent surfaces over a tinted gradient background
+    // with soft colour blobs. Each surface is layered like real liquid
+    // glass: a tinted body, a specular sheen across the top, a faint
+    // accent refraction along the bottom edge, and a bright rim. This
+    // is a layered-drawable fallback rather than real-time blur: it
+    // cannot crash or lag on unknown phones, and text stays on
+    // high-alpha surfaces for contrast in both light and dark mode.
     private int withAlpha(int color, int alpha) {
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
@@ -646,48 +678,58 @@ public class MainActivity extends Activity {
         int blue = Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * r);
         return Color.rgb(red, green, blue);
     }
-    private GradientDrawable glassBg(int base, float radius) {
-        // High alpha: the first build used 0xCC/0xB8 (light) and text
-        // behind the surface (swipe backgrounds, the page under a
-        // dialog) showed straight through and overlapped the text on
-        // top. Keep the tinted gradient + light edge for the frosted
-        // look, but stay near-opaque so nothing behind is readable.
-        return glassBg(base, radius, dark ? 0xF5 : 0xF2, dark ? 0xEB : 0xE6);
+    private Drawable glassBg(int base, float radius) {
+        // Clearer than the old frosted glass, but still high alpha:
+        // an earlier build used 0xCC/0xB8 (light) and text behind the
+        // surface (swipe backgrounds, the page under a dialog) showed
+        // straight through and overlapped the text on top. Stay
+        // near-opaque so nothing behind is readable.
+        return glassBg(base, radius, dark ? 0xEA : 0xE8, dark ? 0xDE : 0xDC);
     }
-    private GradientDrawable glassBg(int base, float radius,
-                                     int alphaTop, int alphaBottom) {
-        GradientDrawable g = new GradientDrawable(
+    private Drawable glassBg(int base, float radius,
+                             int alphaTop, int alphaBottom) {
+        int alphaMid = (alphaTop + alphaBottom) / 2;
+        GradientDrawable body = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{
-                        withAlpha(mixColor(base, Color.WHITE, dark ? 0.08f : 0.35f),
+                        withAlpha(mixColor(base, Color.WHITE, dark ? 0.18f : 0.52f),
                                 alphaTop),
-                        withAlpha(mixColor(base, accentSoft(), 0.35f),
+                        withAlpha(mixColor(base, accentSoft(), 0.18f), alphaMid),
+                        withAlpha(mixColor(base, accent(), 0.22f),
                                 alphaBottom)});
-        g.setCornerRadius(radius);
-        g.setStroke(2, withAlpha(dark ? Color.WHITE : accent(), dark ? 0x33 : 0x2E));
-        return g;
+        body.setCornerRadius(radius);
+        // Bright rim: the edge highlight that sells the glass thickness.
+        body.setStroke(5, withAlpha(
+                dark ? Color.WHITE : mixColor(accent(), Color.WHITE, 0.45f),
+                dark ? 0xB3 : 0xCC));
+        return body;
     }
-    private GradientDrawable glassCard(float radius) { return glassBg(cardC(), radius); }
-    private GradientDrawable glassChip(float radius) { return glassBg(chipC(), radius); }
+    private Drawable glassCard(float radius) { return glassBg(cardC(), radius); }
+    private Drawable glassChip(float radius) { return glassBg(chipC(), radius); }
     /** Near-opaque glass for surfaces that sit over other text:
      *  dialogs, task rows (over the swipe backgrounds) and the
      *  bottom nav (over scrolling content). */
-    private GradientDrawable solidGlassCard(float radius) {
-        return glassBg(cardC(), radius, 0xFA, 0xF5);
+    private Drawable solidGlassCard(float radius) {
+        return glassBg(cardC(), radius, 0xFF, 0xFF);
     }
     private GradientDrawable pageBgDrawable() {
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xFF202124, mixColor(0xFF202124, accent(), 0.20f)}
-                     : new int[]{bgC(), mixColor(bgC(), accentSoft(), 0.70f)});
+                dark ? new int[]{0xFF1B1C1F,
+                                mixColor(0xFF202124, accent(), 0.30f),
+                                mixColor(0xFF202124, accent(), 0.12f)}
+                     : new int[]{bgC(),
+                                mixColor(bgC(), accentSoft(), 0.45f),
+                                mixColor(bgC(), accent(), 0.08f)});
     }
     /** Soft accent blobs behind the main screen so glass surfaces have
      *  something to refract visually. Pure decoration, never clickable. */
     private void addGlassBlobs(FrameLayout parent) {
         int[][] specs = {
                 // sizeDp, gravity, marginRightDp, marginTopDp, alpha
-                {240, Gravity.TOP | Gravity.END, -70, -60, dark ? 0x42 : 0x38},
-                {180, Gravity.BOTTOM | Gravity.START, -60, -40, dark ? 0x36 : 0x2E},
-                {130, Gravity.CENTER_VERTICAL | Gravity.END, -50, 0, dark ? 0x2A : 0x22}};
+                {260, Gravity.TOP | Gravity.END, -90, -90, dark ? 0x59 : 0x47},
+                {220, Gravity.BOTTOM | Gravity.START, -80, -60, dark ? 0x4D : 0x3D},
+                {160, Gravity.CENTER_VERTICAL | Gravity.END, -70, 0, dark ? 0x42 : 0x33},
+                {100, Gravity.BOTTOM | Gravity.END, -40, -30, dark ? 0x26 : 0x1A}};
         for (int[] spec : specs) {
             View blob = new View(this);
             GradientDrawable g = new GradientDrawable();
@@ -757,6 +799,33 @@ public class MainActivity extends Activity {
                         .setDuration(160).setInterpolator(new OvershootInterpolator(1.6f)).start())
                 .start();
     }
+    /** Stronger entry: rise + fade + slight scale, spring settle. */
+    private void animateIn(View v, long delay) {
+        final boolean wasClickable = v.isClickable();
+        v.setClickable(false);
+        v.postDelayed(() -> v.setClickable(wasClickable), delay + 300);
+        v.setAlpha(0.85f);
+        v.setTranslationY(18f);
+        v.setScaleX(0.99f);
+        v.setScaleY(0.99f);
+        v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delay).setDuration(300)
+                .setInterpolator(new OvershootInterpolator(1.15f)).start();
+    }
+    /** Press squash with spring release; does not consume the touch. */
+    private void pressable(View v) {
+        v.setOnTouchListener((view, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(0.95f).scaleY(0.95f)
+                        .setDuration(110).start();
+            } else if (e.getActionMasked() == MotionEvent.ACTION_UP
+                    || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(280)
+                        .setInterpolator(new OvershootInterpolator(2f)).start();
+            }
+            return false;
+        });
+    }
     private LinearLayout.LayoutParams lp(int w, int h, float weight) {
         return new LinearLayout.LayoutParams(w, h, weight);
     }
@@ -776,7 +845,7 @@ public class MainActivity extends Activity {
     private LinearLayout dialogCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(solidGlassCard(48));
+        card.setBackground(solidGlassCard(56));
         card.setPadding(48, 44, 48, 40);
         return card;
     }
@@ -787,12 +856,23 @@ public class MainActivity extends Activity {
                 ? R.style.TasksDialogDark : R.style.TasksDialogLight);
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Color.TRANSPARENT);
+        sv.setClipChildren(false);
+        sv.setClipToPadding(false);
         sv.addView(content);
         dlg.setContentView(sv);
         dlg.setCancelable(cancelable);
+        dlg.setOnShowListener(d -> {
+            content.setAlpha(0.4f);
+            content.setTranslationY(40f);
+            content.setScaleX(0.96f);
+            content.setScaleY(0.96f);
+            content.animate().alpha(1f).translationY(0f)
+                    .scaleX(1f).scaleY(1f).setDuration(420)
+                    .setInterpolator(new OvershootInterpolator(1.25f)).start();
+        });
         dlg.setCanceledOnTouchOutside(cancelable);
         if (dlg.getWindow() != null) {
-            dlg.getWindow().setWindowAnimations(0);
+            dlg.getWindow().setWindowAnimations(R.style.TasksDialogAnim);
             dlg.getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
             dlg.getWindow().setDimAmount(0.55f);
@@ -812,7 +892,7 @@ public class MainActivity extends Activity {
         if (dlg.getWindow() != null) {
             // No enter/exit animation and background set before show(),
             // so the page never flashes the window default first.
-            dlg.getWindow().setWindowAnimations(0);
+            dlg.getWindow().setWindowAnimations(R.style.TasksPageAnim);
             dlg.getWindow().setBackgroundDrawable(pageBgDrawable());
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
@@ -833,6 +913,7 @@ public class MainActivity extends Activity {
         b.setBackground(primary ? bg(danger ? 0xFFD93025 : accent(), 40) : glassChip(40));
         b.setPadding(40, 26, 40, 26);
         b.setMinimumHeight(112);
+        pressable(b);
         return b;
     }
 
@@ -973,6 +1054,35 @@ public class MainActivity extends Activity {
         setContentView(buildRoot());
     }
 
+    /** Silky tab switch: old page drifts out, new page glides in. */
+    private void buildSilky(int dir) {
+        final FrameLayout old = rootFrame;
+        if (old == null || old.getParent() == null) { build(); return; }
+        final FrameLayout next = buildRoot();
+        final FrameLayout container = new FrameLayout(this);
+        container.setBackground(pageBgDrawable());
+        setContentView(container);
+        container.addView(next, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        if (old.getParent() instanceof ViewGroup) {
+            ((ViewGroup) old.getParent()).removeView(old);
+        }
+        container.addView(old, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        next.setAlpha(0.55f);
+        next.setTranslationX(dir * 90f);
+        next.animate().alpha(1f).translationX(0f).setDuration(420)
+                .setInterpolator(new OvershootInterpolator(0.9f)).start();
+        old.animate().alpha(0f).translationX(-dir * 70f).setDuration(340)
+                .withEndAction(() -> {
+                    if (old.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) old.getParent()).removeView(old);
+                    }
+                }).start();
+    }
+
     /**
      * Smooth rebuild for language / theme / dark-mode switches: the old
      * screen stays opaque on top and fades out over the already-built new
@@ -1038,6 +1148,13 @@ public class MainActivity extends Activity {
         if (getWindow() != null) {
             getWindow().setBackgroundDrawable(
                     pageBgDrawable());
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            // Dark status-bar icons on the light glass (they were white
+            // on near-white and unreadable); light icons in dark mode.
+            getWindow().getDecorView().setSystemUiVisibility(dark ? 0
+                    : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                            | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
         rootFrame = new FrameLayout(this);
         rootFrame.setBackground(pageBgDrawable());
@@ -1047,13 +1164,13 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(72, 108, 72, 280);
+        root.setPadding(72, 40, 72, 280);
         scroll.addView(root);
         rootFrame.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         if (selectedTab == 1) {
-            root.setPadding(72, 96, 72, 280);
+            root.setPadding(72, 40, 72, 280);
             addSettingsContent(root);
             addBottomNav();
             return rootFrame;
@@ -1067,11 +1184,13 @@ public class MainActivity extends Activity {
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         ImageView themeBtn = icon(dark ? R.drawable.ic_sun : R.drawable.ic_moon, 72, textC());
         themeBtn.setPadding(18, 18, 18, 18);
+        themeBtn.setBackground(glassChip(999));
         themeBtn.setOnClickListener(v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
             rebuildWithCrossfade();
         });
+        pressable(themeBtn);
         head.addView(themeBtn);
         root.addView(head);
 
@@ -1079,11 +1198,11 @@ public class MainActivity extends Activity {
         LinearLayout clockCard = new LinearLayout(this);
         clockCard.setOrientation(LinearLayout.VERTICAL);
         clockCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        clockCard.setBackground(glassBg(accentSoft(), 36));
+        clockCard.setBackground(glassCard(44));
         clockCard.setPadding(20, 18, 20, 18);
         final TextView clockDate = tv("", 15, mutedC(), true);
         clockDate.setGravity(Gravity.CENTER);
-        final TextView clockTime = tv("", 36, accent(), true);
+        final TextView clockTime = tv("", 36, accentOnGlass(), true);
         clockTime.setGravity(Gravity.CENTER);
         clockTime.setSingleLine(true);
         clockCard.addView(clockDate);
@@ -1114,8 +1233,8 @@ public class MainActivity extends Activity {
         search.setHint(t("search"));
         search.setTextColor(textC());
         search.setHintTextColor(mutedC());
-        search.setBackground(glassChip(28));
-        search.setPadding(32, 24, 32, 24);
+        search.setBackgroundColor(Color.TRANSPARENT);
+        search.setPadding(112, 24, 32, 24);
         search.setText(query);
         search.setSelection(query.length());
         search.addTextChangedListener(new TextWatcher() {
@@ -1126,19 +1245,26 @@ public class MainActivity extends Activity {
                 refreshList();
             }
         });
-        LinearLayout searchRow = new LinearLayout(this);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.addView(icon(R.drawable.ic_search, 68, mutedC()));
-        searchRow.addView(search, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        FrameLayout searchRow = new FrameLayout(this);
+        searchRow.setBackground(glassChip(36));
+        ImageView searchIcon = icon(R.drawable.ic_search, 60, mutedC());
+        FrameLayout.LayoutParams searchIconLp =
+                new FrameLayout.LayoutParams(60, 60);
+        searchIconLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        searchIconLp.leftMargin = 32;
+        searchRow.addView(searchIcon, searchIconLp);
+        searchRow.addView(search, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(searchRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 8));
 
         // calendar view toggle
         TextView calBtn = tv(t("calview"), 15, textC(), true);
-        calBtn.setBackground(glassChip( 32));
+        calBtn.setBackground(glassChip( 40));
         calBtn.setPadding(36, 24, 36, 24);
         compoundIcon(calBtn, R.drawable.ic_calendar, textC());
+        pressable(calBtn);
         root.addView(calBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
         // CalendarView colours come from the theme (always light here), so
@@ -1177,14 +1303,18 @@ public class MainActivity extends Activity {
                 {"cat3", t("cat3")}, {"cat4", t("cat4")}};
         for (String[] f : filters) {
             final String key = f[0];
-            TextView chip = tv(f[1], 14, filter.equals(key) ? Color.WHITE : textC(), false);
+            TextView chip = tv(f[1], 14, filter.equals(key) ? accentOnGlass() : textC(),
+                    filter.equals(key));
             int chipIcon = "all".equals(key) ? R.drawable.ic_list
                     : "today".equals(key) ? R.drawable.ic_calendar
                     : "overdue".equals(key) ? R.drawable.ic_star
                     : "done".equals(key) ? R.drawable.ic_check : R.drawable.ic_grid;
-            compoundIcon(chip, chipIcon, filter.equals(key) ? Color.WHITE : textC());
-            chip.setBackground(filter.equals(key) ? bg(accent(), 40) : glassChip(40));
+            compoundIcon(chip, chipIcon, filter.equals(key) ? accentOnGlass() : textC());
+            chip.setBackground(filter.equals(key)
+                    ? glassBg(dark ? 0xFF55565A : Color.WHITE, 40, 0xE8, 0xD8)
+                    : glassChip(40));
             chip.setPadding(36, 18, 36, 18);
+            pressable(chip);
             chip.setOnClickListener(v -> { filter = key; build(); });
             chipRow.addView(chip, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 16, 8));
@@ -1196,6 +1326,12 @@ public class MainActivity extends Activity {
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
 
+        if (animateHomeEntry) {
+            animateHomeEntry = false;
+            for (int i = 0; i < root.getChildCount(); i++) {
+                animateIn(root.getChildAt(i), i * 30L);
+            }
+        }
         addBottomNav();
         addFab();
 
@@ -1206,14 +1342,26 @@ public class MainActivity extends Activity {
 
     /** Floating + button (bottom-right, above the nav bar): opens add-task dialog. */
     private void addFab() {
-        ImageView fab = icon(R.drawable.ic_plus, 84, Color.WHITE);
-        fab.setBackground(bg(accent(), 999));
+        ImageView fab = icon(R.drawable.ic_plus, 84, accentOnGlass());
+        fab.setBackground(glassBg(cardC(), 999, 0xFF, 0xFF));
+        fab.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
         fab.setPadding(42, 42, 42, 42);
-        fab.setElevation(24f);
+        fab.setElevation(12f);
         fab.setClickable(true);
         fab.setFocusable(true);
         fab.setContentDescription(t("add"));
+        pressable(fab);
         fab.setOnClickListener(v -> showTaskDialog(null));
+        if (prevTab == 1 && selectedTab == 0) {
+            fab.setScaleX(0.5f); fab.setScaleY(0.5f); fab.setAlpha(0f);
+            fab.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                    .setStartDelay(140).setDuration(380)
+                    .setInterpolator(new OvershootInterpolator(1.8f)).start();
+        }
         FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(168, 168);
         fabLp.gravity = Gravity.BOTTOM | Gravity.END;
         fabLp.setMargins(0, 0, 56, 272);
@@ -1306,46 +1454,198 @@ public class MainActivity extends Activity {
     }
 
     private void addBottomNav() {
-        // bottom glass pill bar: tasks / calendar / settings, evenly spread, centered
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER);
-        GradientDrawable glass = solidGlassCard(56);
-        nav.setBackground(glass);
-        nav.setPadding(16, 14, 16, 18);
+        // Floating liquid-glass capsule bar. The selected tab is a
+        // liquid accent pill that slides across with a spring when the
+        // tab changes; the icon morph-pops, the label pops, and a press
+        // squashes the cell. The bar itself slides up once on entry.
+        FrameLayout nav = new FrameLayout(this);
+        nav.setBackground(glassBg(cardC(), 64,
+                0xFF, 0xFF));
+        nav.setPadding(14, 12, 14, 14);
+        nav.setElevation(16f);
+        nav.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(),
+                        view.getHeight(), 64f);
+            }
+        });
+
+        View indicator = new View(this);
+        // Brighter inner bubble/lens over the selected tab, as in the
+        // reference video; unselected tabs sit straight on the glass.
+        indicator.setBackground(glassBg(
+                dark ? 0xFF55565A : Color.WHITE, 999,
+                0xFF, 0xFF));
+        // No elevation here: elevation would lift the bubble above the
+        // tab row and wash out the selected icon/label under it.
+        indicator.setAlpha(0f);
+        nav.addView(indicator, new FrameLayout.LayoutParams(0, 0));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
         int[] tabIcons = {R.drawable.ic_check, R.drawable.ic_settings};
         String[] tabs = {t("tasks"), t("settings")};
+        final ImageView[] tabIconViews = new ImageView[tabs.length];
         for (int i = 0; i < tabs.length; i++) {
             final int idx = i;
             LinearLayout cell = new LinearLayout(this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
-            cell.setPadding(8, 10, 8, 10);
-            cell.setBackground(idx == selectedTab ? glassBg(accentSoft(), 48) : glassChip(48));
-            ImageView icon = icon(tabIcons[i], 80, idx == selectedTab ? accent() : textC());
-            LinearLayout.LayoutParams iconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+            cell.setPadding(8, 8, 8, 8);
+            cell.setContentDescription(tabs[i]);
+            cell.setFocusable(true);
+            ImageView icon = icon(tabIcons[i], 60,
+                    idx == selectedTab ? accentOnGlass() : textC());
+            LinearLayout.LayoutParams iconLp = lp(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0);
             iconLp.gravity = Gravity.CENTER_HORIZONTAL;
-            TextView label = tv(tabs[i], 12, idx == selectedTab ? accent() : textC(), true);
+            TextView label = tv(tabs[i], 12,
+                    idx == selectedTab ? accentOnGlass() : textC(), true);
             label.setGravity(Gravity.CENTER);
+            tabIconViews[i] = icon;
             cell.addView(icon, iconLp);
-            if (idx == selectedTab) icon.post(() -> morphPop(icon));
             cell.addView(label, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0));
-            cell.setOnClickListener(v -> {
-                if (idx == 1 && selectedTab != 1) animateSettingsEntry = true;
-                selectedTab = idx;
-                if (idx == 0) { filter = "all"; build(); }
-                else build();
-            });
-            nav.addView(cell, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (idx == selectedTab && prevTab != selectedTab) {
+                icon.post(() -> morphPop(icon));
+                label.setScaleX(0.8f); label.setScaleY(0.8f);
+                label.animate().scaleX(1f).scaleY(1f).setDuration(340)
+                        .setInterpolator(new OvershootInterpolator(2f))
+                        .start();
+            }
+            row.addView(cell, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
+        final float[] downRawX = {0f};
+        final boolean[] dragged = {false};
+        nav.setOnTouchListener((v, e) -> {
+            int cellW = (nav.getWidth() - 28) / 2;
+            if (cellW <= 0) return true;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downRawX[0] = e.getRawX();
+                dragged[0] = false;
+                indicator.animate().scaleX(1.03f).scaleY(1.18f)
+                        .setDuration(200)
+                        .setInterpolator(new OvershootInterpolator(1.6f))
+                        .start();
+            } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                if (Math.abs(e.getRawX() - downRawX[0]) > 16) {
+                    dragged[0] = true;
+                    float target = Math.max(cellW * 0.14f, Math.min(cellW * 1.14f,
+                            e.getX() - 14 - cellW * 0.36f));
+                    // Direct follow: any chasing animation feels laggy.
+                    indicator.animate().cancel();
+                    indicator.setTranslationX(target);
+                    indicator.setScaleX(1.03f);
+                    indicator.setScaleY(1.18f);
+                }
+            } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                indicator.animate().scaleX(1f).scaleY(1f)
+                        .translationX(selectedTab * cellW + cellW * 0.14f)
+                        .setDuration(220).start();
+            } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                indicator.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(220)
+                        .setInterpolator(new OvershootInterpolator(1.6f))
+                        .start();
+                int target;
+                if (dragged[0]) {
+                    target = indicator.getTranslationX() > cellW * 0.64f ? 1 : 0;
+                } else {
+                    target = e.getX() < v.getWidth() / 2f ? 0 : 1;
+                    if (e.getY() < -60 || e.getY() > v.getHeight() + 60) {
+                        target = selectedTab; // slid off the bar: cancel
+                    }
+                }
+                if (target == selectedTab) {
+                    if (tabIconViews[selectedTab] != null) {
+                        morphPop(tabIconViews[selectedTab]);
+                    }
+                    indicator.animate().translationX(selectedTab * cellW + cellW * 0.14f)
+                            .setDuration(320)
+                            .setInterpolator(new OvershootInterpolator(1.35f))
+                            .start();
+                } else {
+                    if (dragged[0]) {
+                        prevTab = target; // lens already there
+                        lensSettle = true;
+                        lensFromX = indicator.getTranslationX();
+                    } else {
+                        prevTab = selectedTab; // slide across
+                    }
+                    if (target == 1) animateSettingsEntry = true;
+                    if (target == 0) animateHomeEntry = true;
+                    selectedTab = target;
+                    if (target == 0) filter = "all";
+                    // Rebuild after this touch finishes dispatching:
+                    // replacing the hierarchy mid-touch on a tap
+                    // flashed/crashed, while drags survived it.
+                    indicator.animate().cancel();
+                    final int dir = target == 1 ? 1 : -1;
+                    v.post(() -> buildSilky(dir));
+                }
+            }
+            return true;
+        });
+        nav.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.bringToFront();
+
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
         navLp.gravity = Gravity.BOTTOM;
-        navLp.setMargins(48, 0, 48, 40);
+        navLp.setMargins(64, 0, 64, 48);
         rootFrame.addView(nav, navLp);
 
+        if (!navShownOnce) {
+            navShownOnce = true;
+            nav.setTranslationY(90f);
+            nav.setAlpha(0f);
+            nav.animate().translationY(0f).alpha(1f).setDuration(460)
+                    .setInterpolator(new OvershootInterpolator(1.1f))
+                    .start();
+        }
+        nav.post(() -> {
+            int cellW = (nav.getWidth() - 28) / 2;
+            if (cellW <= 0) {
+                lensSettle = false;
+                lensFromX = -1f;
+                prevTab = selectedTab;
+                return;
+            }
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                    Math.max(0, (int) (cellW * 0.72f)), Math.max(0, nav.getHeight() - 40));
+            ilp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            indicator.setLayoutParams(ilp);
+            float from = prevTab * cellW + cellW * 0.14f;
+            float to = selectedTab * cellW + cellW * 0.14f;
+            indicator.setTranslationX(from);
+            indicator.setAlpha(1f);
+            if (lensSettle) {
+                lensSettle = false;
+                indicator.setTranslationX(lensFromX >= 0 ? lensFromX : to);
+                lensFromX = -1f;
+                indicator.setScaleX(1.04f);
+                indicator.setScaleY(1.22f);
+                indicator.animate().translationX(to).scaleX(1f).scaleY(1f)
+                        .setDuration(380)
+                        .setInterpolator(new OvershootInterpolator(1.5f))
+                        .start();
+            } else if (from != to) {
+                indicator.setTranslationX(from);
+                // Liquid slide: spring overshoot, slight vertical squash
+                // mid-flight so the pill feels like it stretches.
+                indicator.setScaleY(0.92f);
+                indicator.animate().translationX(to).scaleY(1f)
+                        .setDuration(480)
+                        .setInterpolator(new OvershootInterpolator(1.35f))
+                        .start();
+            }
+            prevTab = selectedTab;
+        });
     }
 
     /** Custom pill chooser: tap opens a rounded themed card, no system spinner popup. */
@@ -1358,6 +1658,7 @@ public class MainActivity extends Activity {
         final int[] icons;
         int selected;
         Runnable onSelected;
+        boolean brandIcons = false; // official logos: never tint
 
         Chooser(String title, String[] items, int[] icons, int initial) {
             this.title = title;
@@ -1372,7 +1673,7 @@ public class MainActivity extends Activity {
             view.setMinimumHeight(112);
             view.setClickable(true);
             view.setFocusable(true);
-            leadIcon = icon(icons[selected], 48, accent());
+            leadIcon = icon(icons[selected], 48, accentOnGlass());
             label = tv(items[selected], 14, textC(), true);
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1394,7 +1695,8 @@ public class MainActivity extends Activity {
             selected = idx;
             label.setText(items[idx]);
             leadIcon.setImageResource(icons[idx]);
-            leadIcon.setColorFilter(accent(), PorterDuff.Mode.SRC_IN);
+            if (brandIcons) leadIcon.clearColorFilter();
+            else leadIcon.setColorFilter(accentOnGlass(), PorterDuff.Mode.SRC_IN);
             morphPop(leadIcon);
             if (onSelected != null) onSelected.run();
         }
@@ -1439,15 +1741,18 @@ public class MainActivity extends Activity {
             row.setFocusable(true);
             // icon in a soft themed circle
             FrameLayout badge = new FrameLayout(this);
-            badge.setBackground(sel ? bg(accent(), 999) : glassChip(999));
-            ImageView ic = icon(ch.icons[idx], 56, sel ? Color.WHITE : accent());
+            badge.setBackground(ch.brandIcons ? glassBg(Color.WHITE, 999, 0xFF, 0xFF)
+                    : sel ? bg(accent(), 999) : glassChip(999));
+            ImageView ic = icon(ch.icons[idx], 56, sel ? Color.WHITE : accentOnGlass());
+            if (ch.brandIcons) ic.clearColorFilter();
             FrameLayout.LayoutParams icLp = new FrameLayout.LayoutParams(56, 56);
             icLp.gravity = Gravity.CENTER;
             badge.addView(ic, icLp);
             row.addView(badge, lp(88, 88, 0));
-            TextView name = tv(ch.items[idx], 16, sel ? accent() : textC(), sel);
+            TextView name = tv(ch.items[idx], 16, sel ? accentOnGlass() : textC(), sel);
             row.addView(name, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 24, 0, 0, 0));
-            if (sel) row.addView(icon(R.drawable.ic_check, 60, accent()));
+            if (sel) row.addView(icon(R.drawable.ic_check, 60, accentOnGlass()));
+            animateIn(row, idx * 60L);
             row.setOnClickListener(v -> {
                 ch.setSelected(idx);
                 dlg.dismiss();
@@ -1565,7 +1870,7 @@ public class MainActivity extends Activity {
                             cell.setTypeface(Typeface.DEFAULT_BOLD);
                         } else if (isToday) {
                             cell.setBackground(glassBg(accentSoft(), 999));
-                            cell.setTextColor(accent());
+                            cell.setTextColor(accentOnGlass());
                             cell.setTypeface(Typeface.DEFAULT_BOLD);
                         }
                         final int pickedDay = day;
@@ -1593,7 +1898,7 @@ public class MainActivity extends Activity {
         renderRef[0].run();
 
         // time steppers: [-] HH [+] : [-] mm [+]
-        final TextView timeLabel = tv("", 28, accent(), true);
+        final TextView timeLabel = tv("", 28, accentOnGlass(), true);
         timeLabel.setGravity(Gravity.CENTER);
         final Runnable updateTime = () -> timeLabel.setText(
                 String.format(Locale.ROOT, "%02d:%02d", hour[0], minute[0]));
@@ -1727,10 +2032,12 @@ public class MainActivity extends Activity {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.HORIZONTAL);
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setBackground(solidGlassCard(24));
+        item.setBackground(solidGlassCard(32));
         item.setPadding(32, 28, 32, 28);
 
         CheckBox cb = new CheckBox(this);
+        cb.setButtonTintList(ColorStateList.valueOf(
+                dark ? 0xFFE8EAED : accent()));
         cb.setChecked(task.done);
         cb.setOnCheckedChangeListener((button, checked) -> setTaskDone(task, checked));
         item.addView(cb);
@@ -1801,7 +2108,7 @@ public class MainActivity extends Activity {
                 16, Color.WHITE, true);
         doneBg.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         doneBg.setPadding(48, 0, 48, 0);
-        doneBg.setBackground(bg(0xFF188038, 24));
+        doneBg.setBackground(bg(0xFF188038, 32));
         // Hidden until a right-swipe actually reveals it: with a
         // translucent row the "Done" label showed through the card
         // and overlapped the task title/checkbox at rest.
@@ -1812,7 +2119,7 @@ public class MainActivity extends Activity {
         TextView deleteBg = tv(t("delete") + "  🗑", 16, Color.WHITE, true);
         deleteBg.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         deleteBg.setPadding(48, 0, 48, 0);
-        deleteBg.setBackground(bg(0xFFD93025, 24));
+        deleteBg.setBackground(bg(0xFFD93025, 32));
         row.addView(deleteBg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2346,8 +2653,12 @@ public class MainActivity extends Activity {
         settingRow(card, R.drawable.ic_sparkles, t("aiask"), "", v -> aiPage());
         settingRow(card, R.drawable.ic_chart, t("stats"), "", v -> statsPage());
         settingRow(card, R.drawable.ic_globe, t("langopt"), LANG_FLAGS[lang] + " " + LANG_NAMES[lang], v -> languageDialog());
-        settingRow(card, dark ? R.drawable.ic_moon : R.drawable.ic_sun, t("darkopt"),
-                t(dark ? "darkon" : "darkoff"), v -> {
+        // Label names the mode you switch TO; the value names the
+        // current one, so the row never reads "dark mode: on" while
+        // already dark.
+        settingRow(card, dark ? R.drawable.ic_sun : R.drawable.ic_moon,
+                t(dark ? "lightopt" : "darkopt"),
+                t(dark ? "darkcur" : "lightcur"), v -> {
             dark = !dark;
             prefs().edit().putBoolean("dark", dark).apply();
             rebuildWithCrossfade();
@@ -2360,8 +2671,9 @@ public class MainActivity extends Activity {
 
         if (animateSettingsEntry) {
             animateSettingsEntry = false;
-            page.setAlpha(0f);
-            page.animate().alpha(1f).setDuration(240).start();
+            for (int i = 0; i < card.getChildCount(); i++) {
+                animateIn(card.getChildAt(i), i * 30L);
+            }
         } else {
             page.setAlpha(1f);
         }
@@ -2424,8 +2736,9 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(36, 34, 28, 34);
         row.setBackground(glassChip( 28));
-        row.setOnClickListener(v -> { morphPop(row); action.onClick(v); });
-        ImageView rowIcon = icon(iconRes, 56, accent());
+        pressable(row);
+        row.setOnClickListener(action);
+        ImageView rowIcon = icon(iconRes, 56, accentOnGlass());
         row.addView(rowIcon);
         TextView rowLabel = tv(label, 17, textC(), false);
         rowLabel.setPadding(28, 0, 0, 0);
@@ -2977,9 +3290,9 @@ public class MainActivity extends Activity {
             row.setPadding(32, 26, 32, 26);
             row.setClickable(true);
             row.setFocusable(true);
-            TextView name = tv(items[idx], 16, sel ? accent() : textC(), sel);
+            TextView name = tv(items[idx], 16, sel ? accentOnGlass() : textC(), sel);
             row.addView(name, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            if (sel) row.addView(icon(R.drawable.ic_check, 60, accent()));
+            if (sel) row.addView(icon(R.drawable.ic_check, 60, accentOnGlass()));
             row.setOnClickListener(v -> {
                 dlg.dismiss();
                 cb.onPick(idx);
@@ -3055,7 +3368,7 @@ public class MainActivity extends Activity {
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(logo, logoLp);
 
-        final ImageView icon = icon(R.drawable.ic_globe, 160, accent());
+        final ImageView icon = icon(R.drawable.ic_globe, 160, accentOnGlass());
         LinearLayout.LayoutParams obIconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
         obIconLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -3068,7 +3381,7 @@ public class MainActivity extends Activity {
         final TextView body = tv("", 16, mutedC(), false);
         body.setGravity(Gravity.CENTER);
         page.addView(body);
-        final TextView dots = tv("", 16, accent(), false);
+        final TextView dots = tv("", 16, accentOnGlass(), false);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, 40, 0, 28);
         page.addView(dots);
@@ -3110,7 +3423,7 @@ public class MainActivity extends Activity {
                 String[] titleKeys = {"ob0t", "obthemet", "ob1t", "ob2t", "ob3t"};
                 String[] bodyKeys = {"ob0b", "obthemeb", "ob1b", "ob2b", "ob3b"};
                 icon.setImageResource(icons[step[0]]);
-                icon.setColorFilter(accent(), PorterDuff.Mode.SRC_IN);
+                icon.setColorFilter(accentOnGlass(), PorterDuff.Mode.SRC_IN);
                 // icon morph pop on page change only (not language/theme
                 // re-render): scale + rotation, no alpha, so nothing flashes
                 if (step[0] != lastStep[0]) {
@@ -3121,7 +3434,7 @@ public class MainActivity extends Activity {
                 page.setBackground(pageBgDrawable());
                 title.setTextColor(textC());
                 body.setTextColor(mutedC());
-                dots.setTextColor(accent());
+                dots.setTextColor(accentOnGlass());
                 title.setText(t(titleKeys[step[0]]));
                 body.setText(t(bodyKeys[step[0]]));
                 StringBuilder d = new StringBuilder();
@@ -3150,7 +3463,7 @@ public class MainActivity extends Activity {
                             + (i == themeIdx ? " \u2713" + t("current") : ""));
                     themeBtns[i].setBackground(i == themeIdx
                             ? glassBg(accentSoft(), 28) : glassCard(28));
-                    themeBtns[i].setTextColor(i == themeIdx ? accent() : textC());
+                    themeBtns[i].setTextColor(i == themeIdx ? accentOnGlass() : textC());
                 }
                 prev.setTextColor(textC());
                 prev.setBackground(glassChip(48));
@@ -3266,7 +3579,12 @@ public class MainActivity extends Activity {
             if (providers[i].equals(savedProvider)) savedIdx = i;
         }
         Chooser providerSp = chooser("AI", new String[]{"DeepSeek", "OpenAI", "Gemini"},
-                new int[]{R.drawable.ic_sparkle, R.drawable.ic_sparkles, R.drawable.ic_star}, savedIdx);
+                new int[]{R.drawable.ic_deepseek, R.drawable.ic_openai,
+                        R.drawable.ic_gemini}, savedIdx);
+        providerSp.brandIcons = true;
+        providerSp.leadIcon.clearColorFilter();
+        providerSp.leadIcon.setBackground(glassBg(Color.WHITE, 999, 0xFF, 0xFF));
+        providerSp.leadIcon.setPadding(6, 6, 6, 6);
         box.addView(providerSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
         EditText keyIn = new EditText(this);
@@ -3319,8 +3637,8 @@ public class MainActivity extends Activity {
         head.addView(back);
         TextView title = tv(t("aiask"), 20, textC(), true);
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView keyBtn = tv("Key", 15, accent(), true);
-        compoundIcon(keyBtn, R.drawable.ic_key, accent());
+        TextView keyBtn = tv("Key", 15, accentOnGlass(), true);
+        compoundIcon(keyBtn, R.drawable.ic_key, accentOnGlass());
         keyBtn.setPadding(24, 12, 12, 12);
         keyBtn.setOnClickListener(v -> keyDialog());
         head.addView(keyBtn);

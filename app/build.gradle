@@ -9,7 +9,7 @@ plugins {
 // debug key on the build machine, so a local release build reuses that
 // key file (~/.android/debug.keystore) unless keystore.properties
 // points at another key. Switching to a brand-new key WILL break
-// upgrades: read RELEASE-SIGNING.txt before doing that.
+// upgrades: do not switch keys without a migration plan.
 // keystore.properties and *.jks / *.keystore are gitignored; never
 // commit a key file or its password.
 def keystorePropsFile = rootProject.file("keystore.properties")
@@ -28,8 +28,8 @@ android {
         applicationId 'online.xkcblog.app'
         minSdk 24
         targetSdk 35
-        versionCode 10
-        versionName '2.4.0'
+        versionCode 11
+        versionName '2.5.0'
     }
 
     signingConfigs {

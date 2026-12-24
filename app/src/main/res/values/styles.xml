@@ -88,4 +88,12 @@
         <item name="android:textColorSecondary">#FF5F6368</item>
         <item name="android:colorForeground">#FF202124</item>
     </style>
+    <style name="TasksDialogAnim">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
+    </style>
+    <style name="TasksPageAnim">
+        <item name="android:windowEnterAnimation">@anim/page_enter</item>
+        <item name="android:windowExitAnimation">@anim/page_exit</item>
+    </style>
 </resources>

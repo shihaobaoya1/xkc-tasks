@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Frosted glass widget: translucent gradient with a light edge. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <gradient android:startColor="#F2FFFFFF" android:endColor="#E6D3E3FD"
-        android:angle="135" />
-    <stroke android:width="1dp" android:color="#2E1A73E8" />
+<!-- Liquid glass widget: tinted gradient body, bright rim. Single
+     shape: layered sheen/refraction rendered as a white band. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="28dp" />
+    <gradient android:startColor="#EFFFFFFF" android:centerColor="#E6F4F8FE"
+        android:endColor="#DCD3E3FD" android:angle="135" />
+    <stroke android:width="1dp" android:color="#739EC2F5" />
 </shape>

@@ -1,0 +1,2 @@
+v2.5.0
+• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode
