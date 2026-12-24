@@ -10,12 +10,21 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.Outline;
 import android.view.ViewOutlineProvider;
 import android.net.Uri;
@@ -33,7 +42,6 @@ import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.graphics.PorterDuff;
-import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -58,7 +66,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -72,9 +79,13 @@ import java.util.regex.Pattern;
 import java.util.TimeZone;
 
 /**
- * Tasks - open source, offline-first todo app. Single Activity, pure Java, no AndroidX.
- * Data lives only on the phone (SharedPreferences). AI keys, if the user adds any,
- * also live only on the phone and are never written into source code.
+ * Tasks - open source, offline-first todo app. Single Activity, pure Java.
+ * Data lives only on the phone (SharedPreferences); nothing is uploaded.
+ * v3.0.0: Material 3 Expressive (dynamic colour, expressive shape scale,
+ * emphasized type, spring motion) over granular liquid-glass surfaces.
+ * Design tokens follow m3.material.io; implemented with native Views
+ * (no Compose migration), so shape morphing is approximated with spring
+ * squash/stretch rather than continuous RoundedPolygon morphs.
  */
 public class MainActivity extends Activity {
 
@@ -94,13 +105,15 @@ public class MainActivity extends Activity {
 
     private final ArrayList<Task> tasks = new ArrayList<>();
     private boolean dark = false;
+    private int darkMode = 0; // 0 = follow system, 1 = light, 2 = dark
     private int selectedTab = 0;
     private int prevTab = 0; // tab we came from, for the sliding pill
     private boolean navShownOnce = false;
     private boolean lensSettle = false; // squash-settle after a drag
     private float lensFromX = -1f; // drag release position, for settle
-    private int lang = 1; // 0 zh-TW 1 zh-CN (first-use default) 2 yue-HK 3 en 4 ja 5 ko 6 es
-    private int themeIdx = 1; // theme style, see THEME_ACCENTS
+    private int lang = 3; // 0 zh-TW 1 zh-CN 2 yue-HK 3 en 4 ja 5 ko 6 es
+    private boolean langFollowSystem = true; // default, listed first
+    private int themeIdx = 6; // theme style, see THEME_ACCENTS; 6 = dynamic colour (new installs)
     private String filter = "all"; // all today overdue done cat0..cat4
     private String query = "";
     private long pickedDue = 0;
@@ -188,37 +201,45 @@ public class MainActivity extends Activity {
                 "No hay calendario editable. Revisa el permiso.");
         put("calfail", "加入日曆失敗", "加入日历失败", "Failed to add to calendar",
                 "カレンダー追加に失敗", "캘린더 추가 실패", "Error al añadir al calendario");
-        put("aiask", "AI 提問", "AI 提问", "AI Ask", "AI 質問", "AI 질문", "Preguntar a la IA");
         put("stats", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
         put("langopt", "語言 Language", "语言 Language",
                 "Language", "言語 Language", "언어 Language", "Idioma Language");
-        put("darkopt", "深色模式切換", "深色模式切换", "Switch to dark mode",
-                "ダークモードに切替", "다크 모드로 전환", "Cambiar a modo oscuro");
-        put("lightopt", "淺色模式切換", "浅色模式切换", "Switch to light mode",
-                "ライトモードに切替", "라이트 모드로 전환", "Cambiar a modo claro");
+        put("darklightopt", "深淺模式", "深浅模式", "Dark / light mode",
+                "ダーク／ライトモード", "다크/라이트 모드", "Modo oscuro / claro");
         put("darkcur", "現在：深色", "现在：深色", "Now: Dark",
                 "現在：ダーク", "현재: 다크", "Ahora: oscuro");
         put("lightcur", "現在：淺色", "现在：浅色", "Now: Light",
                 "現在：ライト", "현재: 라이트", "Ahora: claro");
-        put("keyopt", "AI API Key 設定", "AI API Key 设置", "AI API Key settings",
-                "AI API Key 設定", "AI API Key 설정", "Ajustes de API Key");
+        put("followdark", "跟隨系統", "跟随系统", "Follow system",
+                "システムに従う", "시스템 따르기", "Seguir el sistema");
+        put("lightmode", "淺色模式", "浅色模式", "Light mode",
+                "ライトモード", "라이트 모드", "Modo claro");
+        put("obdarkt", "深淺模式", "深浅模式", "Dark / light",
+                "ダーク／ライト", "다크/라이트", "Oscuro / claro");
+        put("obdarkb", "跟隨系統、淺色還是深色？隨時可在設定裡改", "跟随系统、浅色还是深色？随时可在设置里改",
+                "Follow the system, light, or dark? Change anytime in Settings",
+                "システム、ライト、ダーク？設定でいつでも変更できます",
+                "시스템, 라이트, 다크? 설정에서 언제든 변경 가능",
+                "¿Sistema, claro u oscuro? Cámbialo cuando quieras en Ajustes");
+        put("darkmode", "深色模式", "深色模式", "Dark mode",
+                "ダークモード", "다크 모드", "Modo oscuro");
         put("tutorial", "重新看新手教學", "重新看新手教学", "Replay tutorial",
                 "チュートリアルを再表示", "튜토리얼 다시 보기", "Ver tutorial");
         put("about", "關於 Tasks", "关于 Tasks", "About Tasks", "Tasks について", "Tasks 정보", "Acerca de Tasks");
-        put("settingsub", "AI、統計、語言、主題風格、深色模式都在這裡", "AI、统计、语言、主题风格、深色模式都在这里",
-                "AI, statistics, language, theme and dark mode live here",
-                "AI・統計・言語・ダークモードはこちら",
-                "AI, 통계, 언어, 다크 모드가 여기에 있어요",
+        put("settingsub", "統計、語言、主題風格、深色模式都在這裡", "统计、语言、主题风格、深色模式都在这里",
+                "Statistics, language, theme and dark mode live here",
+                "統計・言語・テーマ・ダークモードはこちら",
+                "통계, 언어, 테마, 다크 모드가 여기에 있어요",
                 "IA, estadísticas, idioma y modo oscuro están aquí");
         put("darkon", "已開啟", "已开启", "On", "オン", "켜짐", "Activado");
         put("darkoff", "已關閉", "已关闭", "Off", "オフ", "꺼짐", "Desactivado");
-        put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒與 AI 提問",
-                "开源离线待办 App\n数据存手机本地\n支持日历提醒与 AI 提问",
-                "Open-source offline todo app.\nData stays on your phone.\nCalendar reminders and AI chat included.",
+        put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒與桌面小工具",
+                "开源离线待办 App\n数据存手机本地\n支持日历提醒与桌面小组件",
+                "Open-source offline todo app.\nData stays on your phone.\nCalendar reminders and a home-screen widget included.",
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v2.5.0", "版本 v2.5.0", "Version v2.5.0", "バージョン v2.5.0", "버전 v2.5.0", "Versión v2.5.0");
+        put("version", "版本 v3.0.0", "版本 v3.0.0", "Version v3.0.0", "バージョン v3.0.0", "버전 v3.0.0", "Versión v3.0.0");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
@@ -236,19 +257,19 @@ public class MainActivity extends Activity {
                 "\"시작하기\"를 누르면 이용 약관과 개인정보 처리방침에 동의한 것으로 봅니다.",
                 "Al tocar «Empezar» aceptas los Términos de uso y la Política de privacidad.");
         put("privacybody",
-                "隱私權政策\n\n最後更新：2026 年 12 月 17 日\n\n1. 資料儲存\nTasks 是離線優先的待辦 App。你建立的任務、分類、日期與設定，全部只儲存在你的手機本地（SharedPreferences），不會上傳到作者或任何伺服器。\n\n2. 不收集個人資料\n本 App 不要求註冊帳號，不收集姓名、電話、電子郵件、位置或裝置識別碼，也沒有廣告與第三方追蹤分析。\n\n3. API Key\n你在設定中填寫的 DeepSeek／OpenAI／Gemini API Key 只儲存在你的手機本地，不會傳送給作者，也不會寫入程式碼或公開儲存庫。請自行妥善保管你的 Key。\n\n4. AI 提問\n使用 AI 提問功能時，你輸入的問題會傳送到你所選的 AI 服務（DeepSeek、OpenAI 或 Gemini）；未填 Key 時，問題會傳送到公共 AI API。這些服務如何處理資料，依其各自的隱私政策為準。請勿在問題中輸入密碼等敏感資訊。不使用 AI 提問時，本 App 不會傳送任何任務資料。\n\n5. 日曆與通知權限\n日曆權限只用於在你點選時把任務加入你的系統日曆並設定提醒；通知權限只用於任務到期提醒。權限不會用於其他用途，你可隨時在系統設定中撤銷。\n\n6. 開源\nTasks 為開源軟體，你可以檢視原始碼，確認上述資料處理方式。\n\n7. 政策變更\n本政策如有更新，會隨 App 新版本公布，並更新上方日期。\n\n如有疑問，請聯絡作者XIAO KE CHEN。",
-                "隐私政策\n\n最后更新：2026 年 12 月 17 日\n\n1. 数据存储：任务与设置全部只存手机本地，不上传任何服务器。\n2. 不收集个人资料：无需注册，没有广告与第三方追踪。\n3. API Key 只存手机本地，不会传给作者，请自行保管。\n4. AI 提问时，你的问题会发送到所选 AI 服务（DeepSeek／OpenAI／Gemini，未填 Key 时为公共 AI API），其数据处理依各服务隐私政策为准；请勿输入密码等敏感信息。\n5. 日历与通知权限仅用于加入日历与到期提醒，可随时在系统设置撤销。\n6. 本 App 为开源软件，可检视原始码确认数据处理方式。\n7. 政策更新会随新版本公布。\n\n如有疑问，请联系作者XIAO KE CHEN。",
-                "Privacy Policy\n\nLast updated: December 17, 2026\n\n1. Data storage\nTasks is an offline-first todo app. Your tasks, categories, dates and settings are stored only on your phone (SharedPreferences) and are never uploaded to the author or any server.\n\n2. No personal data collection\nNo account is required. The app does not collect your name, phone, email, location or device identifiers, and contains no ads or third-party tracking.\n\n3. API keys\nAny DeepSeek / OpenAI / Gemini API key you enter is stored only on your phone. It is never sent to the author or included in the source code. Keep your key safe.\n\n4. AI Ask\nWhen you use AI Ask, your question is sent to the AI service you selected (DeepSeek, OpenAI or Gemini), or to a public AI API if no key is set. How those services handle data is governed by their own privacy policies. Do not enter passwords or other sensitive information. If you do not use AI Ask, no task data is sent anywhere.\n\n5. Calendar and notification permissions\nCalendar permission is used only to add a task to your system calendar with a reminder when you tap it; notification permission is used only for due reminders. You may revoke them anytime in system settings.\n\n6. Open source\nTasks is open source; you can inspect the code to verify the above.\n\n7. Changes\nUpdates to this policy will be published with new app versions.\n\nQuestions: contact the author, XIAO KE CHEN.",
-                "プライバシーポリシー\n\nタスクと設定は端末内にのみ保存され、サーバーへ送信されません。アカウント登録は不要で、個人情報の収集、広告、追跡はありません。APIキーは端末内にのみ保存されます。AI質問を使う場合、質問文は選択したAIサービス（キー未設定時は公共API）へ送信されます。パスワード等の機密情報は入力しないでください。カレンダーと通知の権限は、タスクの追加と期限通知にのみ使われます。本アプリはオープンソースです。",
-                "개인정보 처리방침\n\n작업과 설정은 휴대폰에만 저장되며 서버로 전송되지 않습니다. 계정 등록이 필요 없고 개인정보 수집, 광고, 추적이 없습니다. API 키는 휴대폰에만 저장됩니다. AI 질문을 사용하면 질문이 선택한 AI 서비스(키가 없으면 공공 API)로 전송됩니다. 비밀번호 같은 민감한 정보는 입력하지 마세요. 캘린더와 알림 권한은 일정 추가와 마감 알림에만 사용됩니다. 이 앱은 오픈소스입니다.",
-                "Política de privacidad\n\nTus tareas y ajustes se guardan solo en tu teléfono y nunca se suben a ningún servidor. No se requiere cuenta ni se recopilan datos personales; no hay anuncios ni rastreo. Tu clave API se guarda solo en el teléfono. Al usar Preguntar a la IA, tu pregunta se envía al servicio de IA elegido (o a una API pública si no hay clave). No introduzcas contraseñas. Los permisos de calendario y notificaciones solo sirven para añadir tareas y avisos. La app es de código abierto.");
+                "隱私權政策\n\n最後更新：2026 年 12 月 24 日\n\n1. 資料儲存\nTasks 是離線優先的待辦 App。你建立的任務、分類、日期與設定，全部只儲存在你的手機本地（SharedPreferences），不會上傳到作者或任何伺服器。\n\n2. 不收集個人資料\n本 App 不要求註冊帳號，不收集姓名、電話、電子郵件、位置或裝置識別碼，也沒有廣告與第三方追蹤分析。\n\n3. 網路\n本 App 只有在你主動點「檢查更新」時才會連線到 GitHub 查看新版本；除此之外不傳送任何任務資料。\n\n4. 日曆與通知權限\n日曆權限只用於在你點選時把任務加入你的系統日曆並設定提醒；通知權限只用於任務到期提醒。權限不會用於其他用途，你可隨時在系統設定中撤銷。\n\n5. 開源\nTasks 為開源軟體，你可以檢視原始碼，確認上述資料處理方式。\n\n6. 政策變更\n本政策如有更新，會隨 App 新版本公布，並更新上方日期。\n\n如有疑問，請聯絡作者 XIAO KE CHEN。",
+                "隐私政策\n\n最后更新：2026 年 12 月 24 日\n\n1. 数据存储：任务与设置全部只存手机本地，不上传任何服务器。\n2. 不收集个人资料：无需注册，没有广告与第三方追踪。\n3. 网络：只有你主动点「检查更新」时才连接 GitHub 查看新版本，其余时间不传送任务数据。\n4. 日历与通知权限仅用于加入日历与到期提醒，可随时在系统设置撤销。\n5. 本 App 为开源软件，可检视原始码确认数据处理方式。\n6. 政策更新会随新版本公布。\n\n如有疑问，请联系作者 XIAO KE CHEN。",
+                "Privacy Policy\n\nLast updated: December 24, 2026\n\n1. Data storage\nTasks is an offline-first todo app. Your tasks, categories, dates and settings are stored only on your phone (SharedPreferences) and are never uploaded to the author or any server.\n\n2. No personal data collection\nNo account is required. The app does not collect your name, phone, email, location or device identifiers, and contains no ads or third-party tracking.\n\n3. Network\nThe app connects to GitHub only when you tap \u201cCheck for updates\u201d. No task data is sent anywhere at any other time.\n\n4. Calendar and notification permissions\nCalendar permission is used only to add a task to your system calendar with a reminder when you tap it; notification permission is used only for due reminders. You may revoke them anytime in system settings.\n\n5. Open source\nTasks is open source; you can inspect the code to verify the above.\n\n6. Changes\nUpdates to this policy will be published with new app versions.\n\nQuestions: contact the author, XIAO KE CHEN.",
+                "プライバシーポリシー\n\nタスクと設定は端末内にのみ保存され、サーバーへ送信されません。アカウント登録は不要で、個人情報の収集、広告、追跡はありません。ネットワーク接続は「更新を確認」をタップしたときにGitHubへ接続する場合のみです。カレンダーと通知の権限は、タスクの追加と期限通知にのみ使われます。本アプリはオープンソースです。",
+                "개인정보 처리방침\n\n작업과 설정은 휴대폰에만 저장되며 서버로 전송되지 않습니다. 계정 등록이 필요 없고 개인정보 수집, 광고, 추적이 없습니다. 네트워크는 업데이트 확인을 눌렀을 때 GitHub에 연결하는 경우에만 사용됩니다. 캘린더와 알림 권한은 일정 추가와 마감 알림에만 사용됩니다. 이 앱은 오픈소스입니다.",
+                "Política de privacidad\n\nTus tareas y ajustes se guardan solo en tu teléfono y nunca se suben a ningún servidor. No se requiere cuenta ni se recopilan datos personales; no hay anuncios ni rastreo. La red solo se usa para consultar GitHub cuando tocas «Buscar actualizaciones». Los permisos de calendario y notificaciones solo sirven para añadir tareas y avisos. La app es de código abierto.");
         put("termsbody",
-                "用戶協議\n\n最後更新：2026 年 12 月 17 日\n\n1. 服務內容\nTasks 是由XIAO KE CHEN 開發的免費開源待辦 App，提供離線任務管理、日曆提醒與 AI 提問功能。\n\n2. 開源授權\n本 App 為開源軟體，你可以依其開源授權自由使用、研究與分享原始碼；再發布時請保留原作者署名。\n\n3. 按現狀提供\n本 App 按「現狀」提供，不附任何明示或默示保證。作者不保證功能永遠可用、不中斷或完全無錯誤。因使用本 App 造成的資料遺失或其他損失，作者不承擔責任，重要資料請自行備份。\n\n4. API Key 與費用\nAI 提問可使用你自己的 DeepSeek／OpenAI／Gemini API Key，相關費用與額度由你與該服務商之間的協議決定，須由你自行負責。未填 Key 時使用的公共 AI API 為第三方免費服務，其可用性與回覆品質不作保證。\n\n5. 用戶責任\n你應合法使用本 App，不得利用 AI 提問功能產生違法或侵害他人權利的內容；AI 回覆僅供參考，不構成專業建議，請自行判斷。\n\n6. 第三方服務\nAI 服務與系統日曆為第三方服務，其條款與政策適用於你對該等服務的使用。\n\n7. 協議變更\n本協議如有更新，會隨 App 新版本公布；繼續使用即視為同意更新後的協議。\n\n點「開始使用」即表示你已閱讀並同意本協議與隱私權政策。",
-                "用户协议\n\n最后更新：2026 年 12 月 17 日\n\n1. Tasks 是XIAO KE CHEN 开发的免费开源待办 App。\n2. 你可依开源授权使用与分享原始码，再发布请保留作者署名。\n3. 本 App 按「现状」提供，不附任何保证；数据遗失等损失作者不承担责任，重要数据请自行备份。\n4. 使用自己的 API Key 产生的费用与额度由你自行负责；公共 AI API 为第三方免费服务，不保证可用性。\n5. 请合法使用，AI 回复仅供参考，不构成专业建议。\n6. 第三方 AI 与日历服务适用其各自条款。\n7. 协议更新会随新版本公布，继续使用即视为同意。\n\n点「开始使用」即表示同意本协议与隐私政策。",
-                "Terms of Use\n\nLast updated: December 17, 2026\n\n1. Service\nTasks is a free, open-source todo app by XIAO KE CHEN, with offline task management, calendar reminders and AI Ask.\n\n2. Open-source licence\nYou may use, study and share the source code under its open-source licence; keep the author attribution when redistributing.\n\n3. Provided as is\nThe app is provided \"as is\" without warranties of any kind. The author does not guarantee uninterrupted or error-free operation and is not liable for data loss or other damages. Back up important data yourself.\n\n4. API keys and costs\nIf you use your own DeepSeek / OpenAI / Gemini API key, all fees and quotas are your responsibility under your agreement with that provider. The public AI API used when no key is set is a free third-party service with no availability guarantee.\n\n5. Your responsibilities\nUse the app lawfully. Do not use AI Ask to generate unlawful or infringing content. AI answers are for reference only and are not professional advice.\n\n6. Third-party services\nAI services and the system calendar are third-party services governed by their own terms.\n\n7. Changes\nUpdates will be published with new versions; continued use means acceptance.\n\nBy tapping \"Get started\" you agree to these terms and the Privacy Policy.",
-                "利用規約\n\nTasks はXIAO KE CHEN による無料のオープンソースTodoアプリです。本アプリは「現状のまま」提供され、保証はありません。データ損失等について作者は責任を負いません。自分のAPIキー使用時の料金は利用者の負担です。AIの回答は参考用で専門的助言ではありません。法令を守ってご利用ください。「はじめる」をタップすると本規約とプライバシーポリシーに同意したことになります。",
-                "이용 약관\n\nTasks는 XIAO KE CHEN이 만든 무료 오픈소스 할 일 앱입니다. 앱은 \"있는 그대로\" 제공되며 보증이 없습니다. 데이터 손실 등에 대해 제작자는 책임지지 않습니다. 본인 API 키 사용 요금은 사용자가 부담합니다. AI 답변은 참고용이며 전문 조언이 아닙니다. 법을 지켜 사용하세요. \"시작하기\"를 누르면 본 약관과 개인정보 처리방침에 동의한 것으로 봅니다.",
-                "Términos de uso\n\nTasks es una app gratuita y de código abierto de XIAO KE CHEN. Se ofrece «tal cual», sin garantías; el autor no responde por pérdida de datos. Los costes de tu propia clave API corren por tu cuenta. Las respuestas de la IA son solo orientativas. Úsala conforme a la ley. Al tocar «Empezar» aceptas estos términos y la Política de privacidad.");
+                "用戶協議\n\n最後更新：2026 年 12 月 24 日\n\n1. 服務內容\nTasks 是由 XIAO KE CHEN 開發的免費開源待辦 App，提供離線任務管理與日曆提醒功能。\n\n2. 開源授權\n本 App 為開源軟體，你可以依其開源授權自由使用、研究與分享原始碼；再發布時請保留原作者署名。\n\n3. 按現狀提供\n本 App 按「現狀」提供，不附任何明示或默示保證。作者不保證功能永遠可用、不中斷或完全無錯誤。因使用本 App 造成的資料遺失或其他損失，作者不承擔責任，重要資料請自行備份。\n\n4. 用戶責任\n你應合法使用本 App。\n\n5. 第三方服務\n系統日曆與 GitHub 更新檢查為第三方服務，其條款與政策適用於你對該等服務的使用。\n\n6. 協議變更\n本協議如有更新，會隨 App 新版本公布；繼續使用即視為同意更新後的協議。\n\n點「開始使用」即表示你已閱讀並同意本協議與隱私權政策。",
+                "用户协议\n\n最后更新：2026 年 12 月 24 日\n\n1. Tasks 是 XIAO KE CHEN 开发的免费开源待办 App，提供离线任务管理与日历提醒。\n2. 你可依开源授权使用与分享原始码，再发布请保留作者署名。\n3. 本 App 按「现状」提供，不附任何保证；数据遗失等损失作者不承担责任，重要数据请自行备份。\n4. 请合法使用本 App。\n5. 系统日历与 GitHub 更新检查为第三方服务，适用其各自条款。\n6. 协议更新会随新版本公布，继续使用即视为同意。\n\n点「开始使用」即表示同意本协议与隐私政策。",
+                "Terms of Use\n\nLast updated: December 24, 2026\n\n1. Service\nTasks is a free, open-source todo app by XIAO KE CHEN, with offline task management and calendar reminders.\n\n2. Open-source licence\nYou may use, study and share the source code under its open-source licence; keep the author attribution when redistributing.\n\n3. Provided as is\nThe app is provided \"as is\" without warranties of any kind. The author does not guarantee uninterrupted or error-free operation and is not liable for data loss or other damages. Back up important data yourself.\n\n4. Your responsibilities\nUse the app lawfully.\n\n5. Third-party services\nThe system calendar and GitHub update check are third-party services governed by their own terms.\n\n6. Changes\nUpdates will be published with new versions; continued use means acceptance.\n\nBy tapping \"Get started\" you agree to these terms and the Privacy Policy.",
+                "利用規約\n\nTasks は XIAO KE CHEN による無料のオープンソースTodoアプリです。本アプリは「現状のまま」提供され、保証はありません。データ損失等について作者は責任を負いません。法令を守ってご利用ください。「はじめる」をタップすると本規約とプライバシーポリシーに同意したことになります。",
+                "이용 약관\n\nTasks는 XIAO KE CHEN이 만든 무료 오픈소스 할 일 앱입니다. 앱은 \"있는 그대로\" 제공되며 보증이 없습니다. 데이터 손실 등에 대해 제작자는 책임지지 않습니다. 법을 지켜 사용하세요. \"시작하기\"를 누르면 본 약관과 개인정보 처리방침에 동의한 것으로 봅니다.",
+                "Términos de uso\n\nTasks es una app gratuita y de código abierto de XIAO KE CHEN. Se ofrece «tal cual», sin garantías; el autor no responde por pérdida de datos. Úsala conforme a la ley. Al tocar «Empezar» aceptas estos términos y la Política de privacidad.");
         put("setlang", "設定您的語言", "设置您的语言", "Set your language",
                 "言語を設定", "언어 설정", "Configura tu idioma");
         put("current", "（當前）", "（当前）", " (current)", "（現在）", " (현재)", " (actual)");
@@ -271,22 +292,22 @@ public class MainActivity extends Activity {
                 "好きな色を選んでください。設定でいつでも変更できます。",
                 "좋아하는 색상을 선택하세요. 설정에서 언제든 바꿀 수 있습니다.",
                 "Elige un color que te guste. Puedes cambiarlo en Ajustes.");
-        put("ob1t", "第一步：新增任務", "第一步：新增任务", "Step 1: Add a task",
-                "ステップ1：タスク追加", "1단계: 작업 추가", "Paso 1: Añade una tarea");
+        put("ob1t", "新增任務", "新增任务", "Add a task",
+                "タスク追加", "작업 추가", "Añade una tarea");
         put("ob1b", "點右下角 + 新增任務，輸入標題，再選分類、優先級、重複和日期。點任務可以編輯。",
                 "点右下角 + 新增任务，输入标题，再选分类、优先级、重复和日期。点任务可以编辑。",
                 "Tap the + button to add a task: type a title, then pick category, priority, repeat and date. Tap a task to edit it.",
                 "右下の + でタスク追加：タイトルを入力し、カテゴリ・優先度・繰り返し・日付を選択。タスクをタップで編集できます。",
                 "오른쪽 아래 + 를 눌러 작업 추가: 제목 입력 후 분류·우선순위·반복·날짜 선택. 작업을 눌러 편집하세요.",
                 "Toca + para añadir una tarea: escribe el título y elige categoría, prioridad, repetición y fecha. Toca una tarea para editarla.");
-        put("ob2t", "第二步：功能區", "第二步：功能区", "Step 2: The bottom bar",
-                "ステップ2：下部バー", "2단계: 하단 바", "Paso 2: La barra inferior");
-        put("ob2b", "底部功能區：任務看清單、日曆看當天、設定裡集中了 AI 提問、統計、語言和深色模式。",
-                "底部功能区：任务看清单、日历看当天、设置里集中了 AI 提问、统计、语言和深色模式。",
-                "Bottom bar: Tasks for your list, Calendar for the day, and Settings holds AI Ask, statistics, language and dark mode.",
-                "下部バー：タスク一覧、カレンダー、設定（AI質問・統計・言語・ダークモード）。",
-                "하단 바: 작업 목록, 캘린더, 설정(AI 질문·통계·언어·다크 모드).",
-                "Barra inferior: Tareas, Calendario y Ajustes (IA, estadísticas, idioma y modo oscuro).");
+        put("ob2t", "底部欄", "底部栏", "The bottom bar",
+                "下部バー", "하단 바", "La barra inferior");
+        put("ob2b", "底部欄兩個分頁：任務看清單（上方有日曆檢視按鈕）、設定裡有統計、語言、主題和深淺模式。",
+                "底部栏两个分页：任务看清单（上方有日历视图按钮）、设置里有统计、语言、主题和深浅模式。",
+                "Bottom bar: Tasks for your list (calendar view button at the top), and Settings holds statistics, language, theme and dark / light mode.",
+                "下部バー：タスク一覧（上部にカレンダー表示ボタン）、設定（統計・言語・テーマ・ダーク／ライト）。",
+                "하단 바: 작업 목록(상단에 달력 보기 버튼), 설정(통계·언어·테마·다크/라이트 모드).",
+                "Barra inferior: Tareas (botón de calendario arriba) y Ajustes (estadísticas, idioma, tema y modo oscuro/claro).");
         put("ob3t", "完成！", "完成！", "All set!", "完了！", "완료!", "¡Listo!");
         put("ob3b", "你學會了。任務存手機本地，點任務旁的日曆圖標可加入系統日曆並提前通知。開始使用吧！",
                 "你学会了。任务存手机本地，点任务旁的日历图标可加入系统日历并提前通知。开始使用吧！",
@@ -301,60 +322,8 @@ public class MainActivity extends Activity {
                 "全 %d 件\n完了 %d 件（%d%%）\n今日期限 %d 件\n期限切れ %d 件",
                 "총 %d개\n완료 %d개 (%d%%)\n오늘 마감 %d개\n기한 지남 %d개",
                 "Total %d\nCompletadas %d (%d%%)\nVencen hoy %d\nVencidas %d");
-        put("aihint", "問 AI，或說「明天9點開會」…",
-                "问 AI，或说「明天9点开会」…",
-                "Ask AI, or say \u201ctomorrow 9am meeting\u201d…",
-                "AIに質問、または「明日9時に会議」…", "AI에게 묻거나 \u201c내일 9시 회의\u201d…",
-                "Pregunta a la IA o di \u00abma\u00f1ana 9am reuni\u00f3n\u00bb…");
-        put("send", "送出", "发送", "Send", "送信", "보내기", "Enviar");
-        put("thinking", "思考中…", "思考中…", "Thinking…", "考え中…", "생각 중…", "Pensando…");
-        put("aifail", "AI 連不上，請檢查網路或 Key 設定。", "AI 连不上，请检查网络或 Key 设置。",
-                "Could not reach AI. Check network or key settings.",
-                "AIに接続できません。ネットワークかキーを確認してください。",
-                "AI에 연결할 수 없습니다. 네트워크나 키를 확인하세요.",
-                "No se pudo conectar con la IA. Revisa la red o la clave.");
-        put("clearhistory", "清空歷史記錄", "清空历史记录", "Clear history", "履歴を消去", "기록 지우기", "Borrar historial");
-        put("clearhistoryask", "確定清除全部 AI 提問歷史記錄？清除後無法復原。",
-                "确定清除全部 AI 提问历史记录？清除后无法恢复。",
-                "Clear all AI Ask history? This cannot be undone.",
-                "AI質問の履歴をすべて消去しますか？元に戻せません。",
-                "AI 질문 기록을 모두 지울까요? 되돌릴 수 없습니다.",
-                "¿Borrar todo el historial de Preguntar a la IA? No se puede deshacer.");
         put("historycleared", "歷史記錄已清除", "历史记录已清除", "History cleared",
                 "履歴を消去しました", "기록을 지웠습니다", "Historial borrado");
-        put("keytitle", "AI API Key（只存手機）", "AI API Key（只存手机）",
-                "AI API Key (stored on phone only)", "AI API Key（端末内のみ）",
-                "AI API Key (휴대폰에만 저장)", "API Key (solo en el teléfono)");
-        put("keyhint", "貼上 Key，留空用公共 API", "粘贴 Key，留空用公共 API",
-                "Paste key, empty = public API", "キーを貼り付け、空欄で公共API",
-                "키 붙여넣기, 비우면 공공 API", "Pega la clave, vacío = API pública");
-        put("keysaved", "Key 已儲存（只存手機）", "Key 已保存（只存手机）",
-                "Key saved on this phone only", "キーを保存しました", "키가 저장되었습니다",
-                "Clave guardada en el teléfono");
-        put("aicalcreated", "已建立任務「%s」，到期 %s，已加入本機日曆「%s」，會提醒你。",
-                "已创建任务「%s」，到期 %s，已加入本机日历「%s」，会提醒你。",
-                "Task created: \u201c%s\u201d, due %s. Added to local calendar \u201c%s\u201d with a reminder.",
-                "タスク「%s」を作成しました。期限 %s、ローカルカレンダー「%s」に追加し、通知します。",
-                "작업 \u201c%s\u201d을(를) 만들었습니다. 마감 %s, 로컬 캘린더 \u201c%s\u201d에 추가했고 알려드립니다.",
-                "Tarea creada: \u00ab%s\u00bb, vence %s. A\u00f1adida al calendario local \u00ab%s\u00bb con aviso.");
-        put("aicalcreatednocal", "已建立任務「%s」，到期 %s，會提醒你。日曆還沒加入，可點任務旁的日曆圖標加入本機日曆。",
-                "已创建任务「%s」，到期 %s，会提醒你。日历还没加入，可点任务旁的日历图标加入本机日历。",
-                "Task created: \u201c%s\u201d, due %s, with a reminder. Calendar was not added; tap the calendar icon on the task to add it locally.",
-                "タスク「%s」を作成しました。期限 %s、通知します。カレンダー未追加です。タスク横のアイコンで追加できます。",
-                "작업 \u201c%s\u201d을(를) 만들었습니다. 마감 %s, 알려드립니다. 캘린더는 아직 추가되지 않았습니다.",
-                "Tarea creada: \u00ab%s\u00bb, vence %s, con aviso. El calendario no se a\u00f1adi\u00f3; toca el icono del calendario en la tarea.");
-        put("aicalexists", "已經有這件任務了：「%s」，到期 %s，沒有重複建立。",
-                "已经有这件任务了：「%s」，到期 %s，没有重复创建。",
-                "That task already exists: \u201c%s\u201d, due %s. Nothing was duplicated.",
-                "そのタスクは既にあります：「%s」、期限 %s。重複作成していません。",
-                "이미 있는 작업입니다: \u201c%s\u201d, 마감 %s. 중복으로 만들지 않았습니다.",
-                "Esa tarea ya existe: \u00ab%s\u00bb, vence %s. No se duplic\u00f3.");
-        put("aicalneedtitle", "日期我看懂了，但要做什麼呢？例如說「明天9點開會」。",
-                "日期我看懂了，但要做什么呢？例如说「明天9点开会」。",
-                "I understood the date, but what is the task? Try \u201ctomorrow 9am meeting\u201d.",
-                "日付は分かりました。何をするタスクですか？例：「明日9時に会議」。",
-                "날짜는 이해했습니다. 어떤 작업인가요? 예: \u201c내일 9시 회의\u201d.",
-                "Entend\u00ed la fecha, pero \u00bfcu\u00e1l es la tarea? Prueba \u00abma\u00f1ana 9am reuni\u00f3n\u00bb.");
         put("created", "已建立任務：%s", "已创建任务：%s", "Task created: %s",
                 "タスクを作成：%s", "작업 생성: %s", "Tarea creada: %s");
         put("none", "沒有", "没有", "None", "なし", "없음", "Ninguna");
@@ -406,12 +375,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體與彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面帶細膩顆粒質感，底欄與 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就是你手機的語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名，新增「夜霧藍」主題風格；深淺模式可跟隨系統，小工具即時跟隨深淺切換\n\nv2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v3.0.0\n• 全面换上 Material 3 Expressive：跟随系统配色、大圆角形状、强调字体与弹簧动画\n• 液态玻璃升级颗粒版：玻璃面带细腻颗粒质感，底栏与 + 按钮一样可以拖、可以弹\n• 默认语言跟随系统，第一次打开就是你手机的语言\n• 移除 AI 提问功能，App 更轻、更专注，数据一样只存手机本地\n• 支持 Android 17，设置页图标放大、深浅模式改名，新增「夜雾蓝」主题风格；深浅模式可跟随系统，小组件即时跟随深浅切换\n\nv2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v3.0.0\n• Material 3 Expressive throughout: dynamic colour, larger expressive shapes, emphasized type and spring motion\n• Granular liquid glass: a fine, faint grain texture (clear glass, not frosted acrylic) over every glass surface; the bottom bar and + button still drag and spring\n• Language follows your system by default on first launch\n• AI Ask removed: lighter and more focused, data still stays on your phone\n• Android 17 support; larger Settings icons, a clearer dark / light mode label, a new Night mist blue theme, dark/light following the system, and a widget that follows dark/light instantly\n\nv2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v3.0.0\n• Material 3 Expressive 全面採用：ダイナミックカラー、大きな形状、強調タイポグラフィ、スプリングモーション\n• 粒状リキッドグラス：ガラス面に細かな粒感、下部バーと＋ボタンはドラッグと弾みそのまま\n• 初回起動時の言語はシステム言語に追従\n• AI質問を削除：軽く、集中できるアプリに。データは端末内のみ\n• Android 17 対応。設定アイコンを拡大し、ダーク／ライト表示を分かりやすく\n\nv2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v3.0.0\n• Material 3 Expressive 전면 적용: 동적 색상, 큰 도형, 강조 타이포그래피, 스프링 모션\n• 입자 리퀴드 글래스: 유리 표면에 고운 입자 질감, 하단 바와 + 버튼의 드래그와 탄성은 그대로\n• 첫 실행 언어는 시스템 언어를 따릅니다\n• AI 질문 제거: 더 가볍고 집중된 앱, 데이터는 휴대폰에만 저장\n• Android 17 지원, 설정 아이콘 확대와 다크/라이트 모드 이름 개선\n\nv2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v3.0.0\n• Material 3 Expressive en toda la app: color dinámico, formas más grandes, tipografía enfatizada y movimiento con muelles\n• Cristal líquido granular: textura fina de grano sobre cada superficie de cristal\n• El idioma sigue al sistema por defecto en el primer inicio\n• Preguntar a la IA eliminado: más ligera y centrada, los datos siguen en tu teléfono\n• Compatible con Android 17; iconos de Ajustes más grandes y modo oscuro / claro más claro\n\nv2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
         put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
         put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
         put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
@@ -419,6 +388,9 @@ public class MainActivity extends Activity {
         put("theme3", "紫色", "紫色", "Purple", "パープル", "퍼플", "Morado");
         put("theme4", "粉色", "粉色", "Pink", "ピンク", "핑크", "Rosa");
         put("theme5", "青色", "青色", "Teal", "ティール", "틸", "Verde azulado");
+        put("followlang", "跟隨系統語言", "跟随系统语言", "Follow system language", "システム言語に従う", "시스템 언어 따르기", "Seguir el idioma del sistema");
+        put("theme6", "跟隨系統配色", "跟随系统配色", "Dynamic colour", "システム配色", "시스템 색상", "Color dinámico");
+        put("theme7", "夜霧藍", "夜雾蓝", "Night mist blue", "ナイトミストブルー", "나이트 미스트 블루", "Azul niebla nocturna");
         put("swipecomplete", "完成", "完成", "Done", "完了", "완료", "Hecho");
         put("swipeuncomplete", "取消完成", "取消完成", "Undo done", "未完了に戻す", "완료 취소", "Deshacer");
         put("taskdeleted", "已刪除任務", "已删除任务", "Task deleted", "タスクを削除しました", "작업이 삭제되었습니다", "Tarea eliminada");
@@ -521,21 +493,23 @@ public class MainActivity extends Activity {
         YUE.put("addedcal", "已加入「%s」日曆，提早10分鐘通知");
         YUE.put("nocal", "搵唔到可以寫入嘅日曆，請檢查日曆權限");
         YUE.put("calfail", "加入日曆失敗");
-        YUE.put("aiask", "AI 提問");
         YUE.put("stats", "統計");
         YUE.put("langopt", "語言 Language");
-        YUE.put("darkopt", "深色模式切換");
-        YUE.put("lightopt", "淺色模式切換");
+        YUE.put("darklightopt", "深淺模式");
         YUE.put("darkcur", "而家：深色");
         YUE.put("lightcur", "而家：淺色");
-        YUE.put("keyopt", "AI API Key 設定");
+        YUE.put("followdark", "跟隨系統");
+        YUE.put("lightmode", "淺色模式");
+        YUE.put("obdarkt", "深淺模式");
+        YUE.put("obdarkb", "跟隨系統、淺色定深色？隨時可以喺設定改");
+        YUE.put("darkmode", "深色模式");
         YUE.put("tutorial", "重新睇新手教學");
         YUE.put("about", "關於 Tasks");
-        YUE.put("settingsub", "AI、統計、語言、主題風格、深色模式都喺呢度");
+        YUE.put("settingsub", "統計、語言、主題風格、深色模式都喺呢度");
         YUE.put("darkon", "已開啟");
         YUE.put("darkoff", "已關閉");
-        YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同 AI 提問");
-        YUE.put("version", "版本 v2.5.0");
+        YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同桌面小工具");
+        YUE.put("version", "版本 v3.0.0");
         YUE.put("previewbadge", "預覽版");
         YUE.put("author", "作者：XIAO KE CHEN");
         YUE.put("contact", "聯絡作者");
@@ -545,8 +519,8 @@ public class MainActivity extends Activity {
         YUE.put("terms", "用戶協議");
         YUE.put("close", "關閉");
         YUE.put("agreehint", "撳「開始使用」即表示你同意用戶協議同私隱政策。");
-        YUE.put("privacybody", "私隱政策\n\n最後更新：2026 年 12 月 17 日\n\n1. 資料儲存：任務同設定全部只存手機本地，唔會上傳去任何伺服器。\n2. 唔收集個人資料：唔使註冊，冇廣告同第三方追蹤。\n3. API Key 只存手機本地，唔會傳畀作者，請自己保管。\n4. 用 AI 提問嗰陣，你嘅問題會傳送去你揀嘅 AI 服務（DeepSeek／OpenAI／Gemini，冇填 Key 就用公共 API），點處理資料跟返嗰啲服務嘅私隱政策；唔好輸入密碼等敏感資料。\n5. 日曆同通知權限只用嚟加入日曆同到期提醒，可以隨時喺系統設定撤銷。\n6. 呢個 App 係開源軟件，可以睇原始碼確認資料點處理。\n7. 政策更新會跟新版本公布。\n\n有疑問請聯絡作者 XIAO KE CHEN。");
-        YUE.put("termsbody", "用戶協議\n\n最後更新：2026 年 12 月 17 日\n\n1. Tasks 係 XIAO KE CHEN 開發嘅免費開源待辦 App。\n2. 你可以跟開源授權使用同分享原始碼，再發布請保留作者署名。\n3. 本 App 按「現狀」提供，唔附任何保證；資料遺失等損失作者唔承擔責任，重要資料請自己備份。\n4. 用自己 API Key 產生嘅費用同額度由你自己負責；公共 AI API 係第三方免費服務，唔保證可用性。\n5. 請合法使用，AI 回覆只供參考，唔構成專業建議。\n6. 第三方 AI 同日曆服務跟返佢哋自己嘅條款。\n7. 協議更新會跟新版本公布，繼續使用即視為同意。\n\n撳「開始使用」即表示同意本協議同私隱政策。");
+        YUE.put("privacybody", "私隱政策\n\n最後更新：2026 年 12 月 24 日\n\n1. 資料儲存：任務同設定全部只存手機本地，唔會上傳去任何伺服器。\n2. 唔收集個人資料：唔使註冊，冇廣告同第三方追蹤。\n3. 網絡：只有你主動撳「檢查更新」嗰陣先會連去 GitHub 睇新版本，其他時間唔會傳送任務資料。\n4. 日曆同通知權限只用嚟加入日曆同到期提醒，可以隨時喺系統設定撤銷。\n5. 呢個 App 係開源軟件，可以睇原始碼確認資料點處理。\n6. 政策更新會跟新版本公布。\n\n有疑問請聯絡作者 XIAO KE CHEN。");
+        YUE.put("termsbody", "用戶協議\n\n最後更新：2026 年 12 月 24 日\n\n1. Tasks 係 XIAO KE CHEN 開發嘅免費開源待辦 App，提供離線任務管理同日曆提醒。\n2. 你可以跟開源授權使用同分享原始碼，再發布請保留作者署名。\n3. 本 App 按「現狀」提供，唔附任何保證；資料遺失等損失作者唔承擔責任，重要資料請自己備份。\n4. 請合法使用本 App。\n5. 系統日曆同 GitHub 更新檢查係第三方服務，跟返佢哋自己嘅條款。\n6. 協議更新會跟新版本公布，繼續使用即視為同意。\n\n撳「開始使用」即表示同意本協議同私隱政策。");
         YUE.put("setlang", "設定你嘅語言");
         YUE.put("current", "（而家）");
         YUE.put("ok", "好");
@@ -557,27 +531,19 @@ public class MainActivity extends Activity {
         YUE.put("ob0b", "揀介面語言，之後隨時可以喺設定入面切換。");
         YUE.put("obthemet", "揀主題風格");
         YUE.put("obthemeb", "揀一個鍾意嘅顏色，藍色、綠色都得，之後隨時可以喺設定入面切換。");
-        YUE.put("ob1t", "第一步：新增任務");
+        YUE.put("ob1t", "新增任務");
         YUE.put("ob1b", "撳右下角 + 新增任務，輸入標題，再揀分類、優先級、重複同日期。撳任務可以編輯。");
-        YUE.put("ob2t", "第二步：功能區");
-        YUE.put("ob2b", "底部功能區：任務睇清單、日曆睇嗰日、設定入面有 AI 提問、統計、語言、主題風格同深色模式。");
+        YUE.put("ob2t", "底部欄");
+        YUE.put("ob2b", "底部欄兩個分頁：任務睇清單（上面有日曆檢視按鈕）、設定入面有統計、語言、主題風格同深淺模式。");
         YUE.put("ob3t", "完成！");
         YUE.put("ob3b", "你學識喇。任務存手機本地，撳任務隔籬嘅日曆圖標可以加入系統日曆並提早通知。開始使用啦！");
         YUE.put("statstitle", "統計");
         YUE.put("statsbody", "總任務 %d 件\n已完成 %d 件（%d%%）\n今日到期 %d 件\n已逾期 %d 件");
-        YUE.put("aihint", "問 AI，或者講「聽日9點開會」…");
         YUE.put("aicalcreated", "已經建立任務「%s」，到期 %s，已經加入本機日曆「%s」，會提醒你。");
         YUE.put("aicalcreatednocal", "已經建立任務「%s」，到期 %s，會提醒你。日曆仲未加入，可以撳任務隔籬嘅日曆圖標加入本機日曆。");
         YUE.put("aicalexists", "已經有呢件任務喇：「%s」，到期 %s，冇重複建立。");
         YUE.put("aicalneedtitle", "日期我明喇，但要做乜呢？例如講「聽日9點開會」。");
-        YUE.put("send", "送出");
-        YUE.put("thinking", "諗緊…");
-        YUE.put("aifail", "AI 連唔上，請檢查網絡或 Key 設定。");
-        YUE.put("clearhistory", "清空歷史記錄");
-        YUE.put("clearhistoryask", "確定清除全部 AI 提問歷史記錄？清除咗冇得復原。");
         YUE.put("historycleared", "歷史記錄已清除");
-        YUE.put("keytitle", "AI API Key（只存手機）");
-        YUE.put("keyhint", "貼上 Key，留空用公共 API");
         YUE.put("keysaved", "Key 已儲存（只存手機）");
         YUE.put("created", "已建立任務：%s");
         YUE.put("none", "冇");
@@ -596,7 +562,7 @@ public class MainActivity extends Activity {
         YUE.put("downloadfail", "下載更新失敗：%s");
         YUE.put("installfail", "開唔到安裝畫面：%s");
         YUE.put("changelog", "更新日誌");
-        YUE.put("changelogbody", "v2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("changelogbody", "v3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體同彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面有細膩顆粒質感，底欄同 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就係你手機嘅語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名\n\nv2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
         YUE.put("themeopt", "主題風格");
         YUE.put("theme0", "奶油黃");
         YUE.put("theme1", "藍色");
@@ -604,6 +570,9 @@ public class MainActivity extends Activity {
         YUE.put("theme3", "紫色");
         YUE.put("theme4", "粉色");
         YUE.put("theme5", "青色");
+        YUE.put("followlang", "跟隨系統語言");
+        YUE.put("theme6", "跟隨系統配色");
+        YUE.put("theme7", "夜霧藍");
         YUE.put("swipecomplete", "完成");
         YUE.put("swipeuncomplete", "取消完成");
         YUE.put("taskdeleted", "已刪除任務");
@@ -622,42 +591,161 @@ public class MainActivity extends Activity {
         YUE.put("widgetrequested", "已經向桌面發送添加請求；如果冇跳出系統確認畫面，請長撳桌面手動添加。");
     }
     // ---------- theme ----------
-    private int textC() { return dark ? 0xFFE8EAED : 0xFF202124; }
-    private int mutedC() { return dark ? 0xFFB4BAC0 : 0xFF5F6368; }
-    private int cardC() { return dark ? 0xFF2D2E30 : 0xFFFFFFFF; }
-    // Theme styles: cream yellow / blue / green / purple / pink / teal.
+    // Dynamic colour (theme 6) uses the phone's whole Material You
+    // palette, not just the accent: system neutral tones drive the
+    // background, cards and text, so a slate-blue system palette (for
+    // example) tints the entire app slate blue-grey, matching the
+    // wallpaper-derived colours the system itself uses.
+    private int textC() {
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_neutral1_50
+                    : android.R.color.system_neutral1_900);
+        }
+        return dark ? 0xFFE8EAED : 0xFF202124;
+    }
+    private int mutedC() {
+        if (themeIdx == 7 && dark) return 0xFFB9C0D4;
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_neutral2_200
+                    : android.R.color.system_neutral2_700);
+        }
+        return dark ? 0xFFB4BAC0 : 0xFF5F6368;
+    }
+    private int cardC() {
+        if (themeIdx == 7 && dark) return 0xFF2E3444;
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_neutral1_800
+                    : android.R.color.system_neutral1_0);
+        }
+        return dark ? 0xFF2D2E30 : 0xFFFFFFFF;
+    }
+    // Theme styles: cream yellow / blue / green / purple / pink / teal /
+    // dynamic colour. Index 6 is Material You dynamic colour (Android 12+:
+    // primary tone 40 in light, tone 80 in dark, from the wallpaper seed);
+    // below Android 12 it falls back to the blue seed values in the arrays.
     private static final int[] THEME_ACCENTS =
-            {0xFFB7791F, 0xFF1A73E8, 0xFF188038, 0xFF7B1FA2, 0xFFC2185B, 0xFF00838F};
+            {0xFFB7791F, 0xFF0B57D0, 0xFF146C2E, 0xFF6750A4, 0xFFB3265E, 0xFF00696D, 0xFF0B57D0, 0xFF4A5FA5};
     private static final int[] THEME_SOFT_LIGHT =
-            {0xFFFFF3C4, 0xFFD3E3FD, 0xFFCEEAD6, 0xFFE9D5FF, 0xFFFCE4EC, 0xFFCCECEF};
+            {0xFFFFF3C4, 0xFFD3E3FD, 0xFFC4EED0, 0xFFEADDFF, 0xFFFCE4EC, 0xFFCCECEF, 0xFFD3E3FD, 0xFFDCE3FA};
     private static final int[] THEME_SOFT_DARK =
-            {0xFF4A3A12, 0xFF2C3E5A, 0xFF1E3A28, 0xFF3A2450, 0xFF4A1F33, 0xFF173F45};
+            {0xFF4A3A12, 0xFF2C3E5A, 0xFF1E3A28, 0xFF4A4458, 0xFF4A1F33, 0xFF173F45, 0xFF2C3E5A, 0xFF3A4668};
     private static final int[] THEME_BG_LIGHT =
-            {0xFFFFFBEB, 0xFFF8F9FA, 0xFFF4FAF5, 0xFFFAF5FF, 0xFFFFF5F8, 0xFFF2FAFB};
-    private static final String[] THEME_DOTS = {"🟡", "🔵", "🟢", "🟣", "🩷", "🩵"};
-    private int accent() { return THEME_ACCENTS[themeIdx]; }
+            {0xFFFFFBEB, 0xFFF8F9FA, 0xFFF4FAF5, 0xFFFAF5FF, 0xFFFFF5F8, 0xFFF2FAFB, 0xFFF8F9FA, 0xFFEEF1F8};
+    private static final String[] THEME_DOTS = {"🟡", "🔵", "🟢", "🟣", "🩷", "🩵", "🎨", "🌫️"};
+    // Display order in pickers: dynamic colour (6) first, then the
+    // fixed styles, night mist blue (7) last. Stored indices unchanged.
+    private static final int[] THEME_ORDER = {6, 0, 1, 2, 3, 4, 5, 7};
+    private boolean dynamicTheme() {
+        return themeIdx == 6 && Build.VERSION.SDK_INT >= 31;
+    }
+    private int accent() {
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_accent1_200
+                    : android.R.color.system_accent1_600);
+        }
+        return THEME_ACCENTS[themeIdx];
+    }
     /** Accent for text/icons sitting on glass: in dark mode the raw
      *  accent is too dark against the grey bubble (selected tab label
      *  was nearly invisible), so lift it toward white. */
     private int accentOnGlass() {
         return dark ? mixColor(accent(), Color.WHITE, 0.55f) : accent();
     }
-    private int accentSoft() { return dark ? THEME_SOFT_DARK[themeIdx] : THEME_SOFT_LIGHT[themeIdx]; }
+    private int accentSoft() {
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_accent1_700
+                    : android.R.color.system_accent1_100);
+        }
+        return dark ? THEME_SOFT_DARK[themeIdx] : THEME_SOFT_LIGHT[themeIdx];
+    }
     private int chipC() {
+        if (themeIdx == 7 && dark) return 0xFF3A4258;
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_neutral2_800
+                    : android.R.color.system_neutral2_100);
+        }
         return dark ? 0xFF3C4043 : mixColor(accentSoft(), Color.WHITE, 0.55f);
     }
-    private int bgC() { return dark ? 0xFF202124 : THEME_BG_LIGHT[themeIdx]; }
+    private int bgC() {
+        if (themeIdx == 7 && dark) return 0xFF232733;
+        if (dynamicTheme()) {
+            return getColor(dark ? android.R.color.system_neutral1_900
+                    : android.R.color.system_neutral1_50);
+        }
+        return dark ? 0xFF202124 : THEME_BG_LIGHT[themeIdx];
+    }
 
-    private GradientDrawable bg(int color, float radius) {
+    private Drawable bg(int color, float radius) {
         // Liquid-glass accent surface: bright top-left sheen falling
-        // into the colour, with a light rim, instead of a flat fill.
+        // into the colour, with a light rim and fine grain, instead of
+        // a flat fill.
+        float r = expressiveRadius(radius);
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{mixColor(color, Color.WHITE, 0.34f), color,
                         mixColor(color, Color.BLACK, 0.10f)});
-        g.setCornerRadius(radius);
-        g.setStroke(2, withAlpha(Color.WHITE, 0x59));
-        return g;
+        g.setCornerRadius(r);
+        g.setStroke(1, withAlpha(Color.WHITE, 0x30));
+        return new LayerDrawable(new Drawable[]{g, new GrainDrawable(r, dark)});
+    }
+
+    /** M3 Expressive shape scale: larger corner radii than plain M3
+     *  (large / extra-large tokens), pills stay pills. */
+    private float expressiveRadius(float radius) {
+        return radius >= 999f ? radius : radius * 1.4f;
+    }
+
+    /** Fine grain over a glass surface (granular liquid glass): a tiled
+     *  noise bitmap clipped to the rounded shape, drawn at low alpha so
+     *  text on top stays readable. Generated once, deterministic. */
+    private static Bitmap grainTile;
+    private static Bitmap grainTile() {
+        if (grainTile == null) {
+            int n = 128;
+            grainTile = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            java.util.Random rnd = new java.util.Random(20261224L);
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    int v = rnd.nextInt(100);
+                    int a = v < 46 ? 0 : (v < 86 ? 8 + rnd.nextInt(14)
+                            : 4 + rnd.nextInt(8));
+                    int c = v < 86 ? Color.WHITE : Color.BLACK;
+                    grainTile.setPixel(x, y, (a << 24) | (c & 0x00FFFFFF));
+                }
+            }
+        }
+        return grainTile;
+    }
+    private static class GrainDrawable extends Drawable {
+        private final float radius;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clip = new Path();
+        GrainDrawable(float radius, boolean dark) {
+            this.radius = radius;
+            BitmapShader shader = new BitmapShader(grainTile(),
+                    Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            android.graphics.Matrix grainScale = new android.graphics.Matrix();
+            grainScale.setScale(0.55f, 0.55f); // finer grain
+            shader.setLocalMatrix(grainScale);
+            paint.setShader(shader);
+            paint.setAlpha(dark ? 85 : 65);
+        }
+        @Override public void draw(Canvas canvas) {
+            RectF rect = new RectF(getBounds());
+            clip.reset();
+            clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
+            int save = canvas.save();
+            canvas.clipPath(clip);
+            canvas.drawRect(rect, paint);
+            canvas.restoreToCount(save);
+        }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) {
+            paint.setColorFilter(cf);
+        }
+        @Override public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
     }
 
     // ---------- liquid glass ----------
@@ -689,22 +777,48 @@ public class MainActivity extends Activity {
     private Drawable glassBg(int base, float radius,
                              int alphaTop, int alphaBottom) {
         int alphaMid = (alphaTop + alphaBottom) / 2;
+        float r = expressiveRadius(radius);
         GradientDrawable body = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{
-                        withAlpha(mixColor(base, Color.WHITE, dark ? 0.18f : 0.52f),
+                        withAlpha(mixColor(base, Color.WHITE, dark ? 0.10f : 0.35f),
                                 alphaTop),
-                        withAlpha(mixColor(base, accentSoft(), 0.18f), alphaMid),
-                        withAlpha(mixColor(base, accent(), 0.22f),
+                        withAlpha(mixColor(base, accentSoft(), 0.12f), alphaMid),
+                        withAlpha(mixColor(base, accent(), 0.12f),
                                 alphaBottom)});
-        body.setCornerRadius(radius);
-        // Bright rim: the edge highlight that sells the glass thickness.
-        body.setStroke(5, withAlpha(
+        body.setCornerRadius(r);
+        // Hairline rim only: user feedback (Samsung One UI as the
+        // reference) was that a bright outline makes every surface
+        // read as a separate block. Tone separates the cards now;
+        // the rim is just a whisper of edge light.
+        body.setStroke(1, withAlpha(
                 dark ? Color.WHITE : mixColor(accent(), Color.WHITE, 0.45f),
-                dark ? 0xB3 : 0xCC));
-        return body;
+                dark ? 0x2E : 0x40));
+        // Granular liquid glass: fine grain layered over the body.
+        return new LayerDrawable(new Drawable[]{body, new GrainDrawable(r, dark)});
     }
     private Drawable glassCard(float radius) { return glassBg(cardC(), radius); }
+    /** Connected-list row: large outer corners, small inner corners. */
+    private Drawable glassRow(boolean first, boolean last) {
+        float outer = expressiveRadius(32f);
+        float inner = expressiveRadius(10f);
+        float top = first ? outer : inner;
+        float bottom = last ? outer : inner;
+        GradientDrawable body = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(mixColor(cardC(), Color.WHITE,
+                                dark ? 0.10f : 0.35f), 0xFF),
+                        withAlpha(mixColor(cardC(), accentSoft(), 0.12f), 0xFF),
+                        withAlpha(mixColor(cardC(), accent(), 0.12f), 0xFF)});
+        body.setCornerRadii(new float[]{top, top, top, top,
+                bottom, bottom, bottom, bottom});
+        body.setStroke(1, withAlpha(
+                dark ? Color.WHITE : mixColor(accent(), Color.WHITE, 0.45f),
+                dark ? 0x2E : 0x40));
+        // Grain clipped to the outer radius is close enough visually.
+        return new LayerDrawable(new Drawable[]{body,
+                new GrainDrawable(outer, dark)});
+    }
     private Drawable glassChip(float radius) { return glassBg(chipC(), radius); }
     /** Near-opaque glass for surfaces that sit over other text:
      *  dialogs, task rows (over the swipe backgrounds) and the
@@ -712,14 +826,16 @@ public class MainActivity extends Activity {
     private Drawable solidGlassCard(float radius) {
         return glassBg(cardC(), radius, 0xFF, 0xFF);
     }
-    private GradientDrawable pageBgDrawable() {
-        return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xFF1B1C1F,
-                                mixColor(0xFF202124, accent(), 0.30f),
-                                mixColor(0xFF202124, accent(), 0.12f)}
+    private Drawable pageBgDrawable() {
+        GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{mixColor(bgC(), Color.BLACK, 0.25f),
+                                mixColor(bgC(), accent(), 0.30f),
+                                mixColor(bgC(), accent(), 0.12f)}
                      : new int[]{bgC(),
                                 mixColor(bgC(), accentSoft(), 0.45f),
                                 mixColor(bgC(), accent(), 0.08f)});
+        return new LayerDrawable(new Drawable[]{gradient,
+                new GrainDrawable(0f, dark)});
     }
     /** Soft accent blobs behind the main screen so glass surfaces have
      *  something to refract visually. Pure decoration, never clickable. */
@@ -730,12 +846,23 @@ public class MainActivity extends Activity {
                 {220, Gravity.BOTTOM | Gravity.START, -80, -60, dark ? 0x4D : 0x3D},
                 {160, Gravity.CENTER_VERTICAL | Gravity.END, -70, 0, dark ? 0x42 : 0x33},
                 {100, Gravity.BOTTOM | Gravity.END, -40, -30, dark ? 0x26 : 0x1A}};
+        int blobIdx = 0;
         for (int[] spec : specs) {
             View blob = new View(this);
             GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
+            // M3 Expressive shape variety: mix ovals with a rounded
+            // squircle-ish blob instead of uniform circles.
+            if (blobIdx == 2) {
+                g.setShape(GradientDrawable.RECTANGLE);
+                g.setCornerRadius(dp(90));
+            } else {
+                g.setShape(GradientDrawable.OVAL);
+            }
+            blobIdx++;
             g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-            g.setColors(new int[]{withAlpha(accent(), spec[4]), withAlpha(accent(), 0)});
+            int blobColor = blobIdx == 3
+                    ? mixColor(accent(), 0xFFB3265E, 0.45f) : accent();
+            g.setColors(new int[]{withAlpha(blobColor, spec[4]), withAlpha(blobColor, 0)});
             g.setGradientRadius(dp(spec[0]) / 2f);
             blob.setBackground(g);
             blob.setClickable(false);
@@ -755,7 +882,13 @@ public class MainActivity extends Activity {
         v.setText(s);
         v.setTextSize(size);
         v.setTextColor(color);
-        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) {
+            // M3 emphasized type: heavier weight for headlines/labels.
+            v.setTypeface(Build.VERSION.SDK_INT >= 28
+                    ? Typeface.create(Typeface.DEFAULT, 700, false)
+                    : Typeface.DEFAULT_BOLD);
+            v.setLetterSpacing(-0.01f);
+        }
         return v;
     }
     /** Lucide/morphicons-style line icon, tinted. */
@@ -771,9 +904,9 @@ public class MainActivity extends Activity {
         if (d == null) return;
         d = d.mutate();
         d.setTint(color);
-        d.setBounds(0, 0, 68, 68);
+        d.setBounds(0, 0, 56, 56);
         v.setCompoundDrawables(d, null, null, null);
-        v.setCompoundDrawablePadding(24);
+        v.setCompoundDrawablePadding(18);
         if (v instanceof Button) {
             // Keep the icon off the edge and centre icon+text as one group.
             v.setGravity(Gravity.CENTER);
@@ -784,7 +917,7 @@ public class MainActivity extends Activity {
                 if (v.getWidth() <= 0) return;
                 float textW = v.getPaint().measureText(
                         v.getText() == null ? "" : v.getText().toString());
-                int groupW = 68 + 24 + (int) Math.ceil(textW);
+                int groupW = 56 + 18 + (int) Math.ceil(textW);
                 int pad = Math.max(48, (v.getWidth() - groupW) / 2);
                 v.setPadding(pad, v.getPaddingTop(), pad, v.getPaddingBottom());
             });
@@ -794,9 +927,9 @@ public class MainActivity extends Activity {
     private void morphPop(View v) {
         v.setScaleX(0.6f); v.setScaleY(0.6f); v.setRotation(-18f);
         v.animate().scaleX(1.15f).scaleY(1.15f).rotation(6f).setDuration(180)
-                .setInterpolator(new OvershootInterpolator(2.2f))
+                .setInterpolator(new OvershootInterpolator(2.6f))
                 .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).rotation(0f)
-                        .setDuration(160).setInterpolator(new OvershootInterpolator(1.6f)).start())
+                        .setDuration(200).setInterpolator(new OvershootInterpolator(1.9f)).start())
                 .start();
     }
     /** Stronger entry: rise + fade + slight scale, spring settle. */
@@ -804,24 +937,25 @@ public class MainActivity extends Activity {
         final boolean wasClickable = v.isClickable();
         v.setClickable(false);
         v.postDelayed(() -> v.setClickable(wasClickable), delay + 300);
-        v.setAlpha(0.85f);
-        v.setTranslationY(18f);
-        v.setScaleX(0.99f);
-        v.setScaleY(0.99f);
+        v.setAlpha(0.8f);
+        v.setTranslationY(30f);
+        v.setScaleX(0.97f);
+        v.setScaleY(0.97f);
         v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setStartDelay(delay).setDuration(300)
-                .setInterpolator(new OvershootInterpolator(1.15f)).start();
+                .setStartDelay(delay).setDuration(400)
+                .setInterpolator(new OvershootInterpolator(1.35f)).start();
     }
     /** Press squash with spring release; does not consume the touch. */
     private void pressable(View v) {
         v.setOnTouchListener((view, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                view.animate().scaleX(0.95f).scaleY(0.95f)
+                // Expressive press: shape squashes wider than tall.
+                view.animate().scaleX(0.96f).scaleY(0.91f)
                         .setDuration(110).start();
             } else if (e.getActionMasked() == MotionEvent.ACTION_UP
                     || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                view.animate().scaleX(1f).scaleY(1f).setDuration(280)
-                        .setInterpolator(new OvershootInterpolator(2f)).start();
+                view.animate().scaleX(1f).scaleY(1f).setDuration(360)
+                        .setInterpolator(new OvershootInterpolator(2.4f)).start();
             }
             return false;
         });
@@ -884,7 +1018,7 @@ public class MainActivity extends Activity {
     }
 
 
-    /** Full-screen pages (About / changelog / legal / onboarding / AI):
+    /** Full-screen pages (About / changelog / legal / onboarding):
      *  same dark/light split instead of always-light theme. */
     private Dialog fullPageDialog() {
         Dialog dlg = new Dialog(this, dark
@@ -946,7 +1080,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView dialogTitle(String text) {
-        TextView title = tv(text, 20, textC(), true);
+        TextView title = tv(text, 22, textC(), true);
         title.setGravity(Gravity.CENTER);
         return title;
     }
@@ -977,19 +1111,75 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs() { return getSharedPreferences("tasks", MODE_PRIVATE); }
 
+    /** Map the system locale to one of the 7 app languages. */
+    private int systemLang() {
+        Locale loc = Locale.getDefault();
+        String language = loc.getLanguage();
+        if ("yue".equals(language)) return 2;
+        if ("zh".equals(language)) {
+            String script = "";
+            try { script = loc.getScript(); } catch (Exception ignored) { }
+            String country = loc.getCountry();
+            if ("Hant".equals(script) || "TW".equals(country)
+                    || "HK".equals(country) || "MO".equals(country)) return 0;
+            return 1;
+        }
+        if ("ja".equals(language)) return 4;
+        if ("ko".equals(language)) return 5;
+        if ("es".equals(language)) return 6;
+        return 3; // English for everything else
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        dark = prefs().getBoolean("dark", false);
-        themeIdx = prefs().getInt("themeIdx", 1);
-        if (themeIdx < 0 || themeIdx >= THEME_ACCENTS.length) themeIdx = 1;
-        lang = prefs().getInt("langIdx", 1); // first use defaults to Simplified Chinese
-        // v2.0.0 inserted Cantonese at index 2; shift older saved choices.
-        if (!prefs().getBoolean("langV2", false)) {
-            if (lang >= 2) lang++;
-            prefs().edit().putInt("langIdx", lang).putBoolean("langV2", true).apply();
+        // Dark/light: follow the system by default (first in the
+        // picker). One-time reset for v3.0.0: everyone starts on
+        // follow-system; after that only the user's own pick in
+        // the new picker changes it, never the app on its own.
+        if (!prefs().getBoolean("darkModeV3", false)) {
+            prefs().edit().putInt("darkMode", 0)
+                    .putBoolean("darkModeV3", true).apply();
         }
-        if (lang < 0 || lang > 6) lang = 1;
+        darkMode = prefs().getInt("darkMode", 0);
+        if (darkMode < 0 || darkMode > 2) darkMode = 0;
+        dark = resolveDark();
+        prefs().edit().putBoolean("dark", dark).apply();
+        // New installs start on dynamic colour; existing users keep
+        // the theme style they already chose.
+        themeIdx = prefs().getInt("themeIdx", 6);
+        if (themeIdx < 0 || themeIdx >= THEME_ACCENTS.length) themeIdx = 6;
+        // v3.0.0: first use follows the system language instead of
+        // defaulting to Simplified Chinese. The choice is only saved
+        // when the user picks a language themselves, so a fresh
+        // install keeps following the system until then. Existing
+        // users keep their saved language untouched.
+        langFollowSystem = prefs().getBoolean("langFollow",
+                !prefs().contains("langIdx"));
+        if (langFollowSystem) {
+            lang = systemLang();
+            prefs().edit().putBoolean("langV2", true)
+                    .putInt("langIdx", lang).apply();
+        } else if (prefs().contains("langIdx")) {
+            lang = prefs().getInt("langIdx", systemLang());
+            // v2.0.0 inserted Cantonese at index 2; shift older choices.
+            if (!prefs().getBoolean("langV2", false)) {
+                if (lang >= 2) lang++;
+                prefs().edit().putInt("langIdx", lang)
+                        .putBoolean("langV2", true).apply();
+            }
+        } else {
+            lang = systemLang();
+            prefs().edit().putBoolean("langV2", true).apply();
+        }
+        if (lang < 0 || lang > 6) lang = systemLang();
+        // One-time cleanup of the removed AI feature's local data.
+        if (!prefs().getBoolean("aiRemovedV3", false)) {
+            prefs().edit().putBoolean("aiRemovedV3", true)
+                    .remove("aihistory1").remove("provider")
+                    .remove("deepseekkey").remove("openaikey")
+                    .remove("geminikey").apply();
+        }
         load();
         build();
         if (Build.VERSION.SDK_INT >= 33) {
@@ -1008,6 +1198,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Follow-system: if the phone switched dark/light while we
+        // were away, repaint at once instead of staying stale.
+        if (darkMode == 0 && resolveDark() != dark) {
+            dark = resolveDark();
+            prefs().edit().putBoolean("dark", dark).apply();
+            rebuildWithCrossfade();
+        }
         // Back from the "install unknown apps" settings screen: continue installing.
         if (pendingUpdateApk != null && pendingUpdateApk.exists()
                 && (Build.VERSION.SDK_INT < 26
@@ -1020,6 +1217,17 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (darkMode == 0 && resolveDark() != dark) {
+            dark = resolveDark();
+            prefs().edit().putBoolean("dark", dark).apply();
+            TodayTasksWidget.updateAll(this);
+            rebuildWithCrossfade();
+        }
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -1028,7 +1236,7 @@ public class MainActivity extends Activity {
         else if (requestCode == REQ_IMPORT_BACKUP) importBackupFrom(uri);
     }
 
-    // Edge-to-edge (Android 15+/17, targetSdk 35): keep content clear of the
+    // Edge-to-edge (Android 15+/16, targetSdk 37): keep content clear of the
     // status bar, navigation bar and display cutout. Feedback from NeKo
     // (Realme GT8 Pro, Android 17): UI sat too close to the top.
     private void applySystemInsets(View v) { applySystemInsets(v, 0, 0, 0, 0); }
@@ -1164,13 +1372,13 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(72, 40, 72, 280);
+        root.setPadding(64, 48, 64, 280);
         scroll.addView(root);
         rootFrame.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         if (selectedTab == 1) {
-            root.setPadding(72, 40, 72, 280);
+            root.setPadding(64, 48, 64, 280);
             addSettingsContent(root);
             addBottomNav();
             return rootFrame;
@@ -1180,35 +1388,29 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = tv(t("mytasks"), 26, textC(), false);
+        TextView title = tv(t("mytasks"), 28, textC(), true);
         head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         ImageView themeBtn = icon(dark ? R.drawable.ic_sun : R.drawable.ic_moon, 72, textC());
         themeBtn.setPadding(18, 18, 18, 18);
         themeBtn.setBackground(glassChip(999));
-        themeBtn.setOnClickListener(v -> {
-            dark = !dark;
-            prefs().edit().putBoolean("dark", dark).apply();
-            rebuildWithCrossfade();
-        });
+        themeBtn.setOnClickListener(v -> applyDarkMode(dark ? 1 : 2));
         pressable(themeBtn);
         head.addView(themeBtn);
         root.addView(head);
 
-        // big clock: weekday + date + time, follows language and theme
+        // Supporting line under the title (M3 top app bar style):
+        // time + weekday/date, no separate clock card.
         LinearLayout clockCard = new LinearLayout(this);
-        clockCard.setOrientation(LinearLayout.VERTICAL);
-        clockCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        clockCard.setBackground(glassCard(44));
-        clockCard.setPadding(20, 18, 20, 18);
-        final TextView clockDate = tv("", 15, mutedC(), true);
-        clockDate.setGravity(Gravity.CENTER);
-        final TextView clockTime = tv("", 36, accentOnGlass(), true);
-        clockTime.setGravity(Gravity.CENTER);
+        clockCard.setOrientation(LinearLayout.HORIZONTAL);
+        clockCard.setGravity(Gravity.CENTER_VERTICAL);
+        clockCard.setPadding(4, 10, 4, 2);
+        final TextView clockTime = tv("", 20, accentOnGlass(), true);
         clockTime.setSingleLine(true);
-        clockCard.addView(clockDate);
+        final TextView clockDate = tv("", 14, mutedC(), false);
+        clockDate.setPadding(20, 0, 0, 0);
         clockCard.addView(clockTime);
-        root.addView(clockCard, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 20, 0, 8));
+        clockCard.addView(clockDate);
+        root.addView(clockCard);
         final Runnable tick = new Runnable() {
             @Override public void run() {
                 if (!clockTime.isAttachedToWindow()) return;
@@ -1224,8 +1426,9 @@ public class MainActivity extends Activity {
         };
         clockTime.post(tick);
 
-        statsLine = tv("", 14, mutedC(), false);
-        statsLine.setPadding(0, 12, 0, 4);
+        statsLine = tv("", 13, mutedC(), false);
+        statsLine.setPadding(4, 6, 4, 10);
+        statsLine.setLineSpacing(0, 1.3f);
         root.addView(statsLine);
 
         // search
@@ -1234,7 +1437,8 @@ public class MainActivity extends Activity {
         search.setTextColor(textC());
         search.setHintTextColor(mutedC());
         search.setBackgroundColor(Color.TRANSPARENT);
-        search.setPadding(112, 24, 32, 24);
+        search.setPadding(108, 28, 36, 28);
+        search.setTextSize(15);
         search.setText(query);
         search.setSelection(query.length());
         search.addTextChangedListener(new TextWatcher() {
@@ -1246,10 +1450,10 @@ public class MainActivity extends Activity {
             }
         });
         FrameLayout searchRow = new FrameLayout(this);
-        searchRow.setBackground(glassChip(36));
-        ImageView searchIcon = icon(R.drawable.ic_search, 60, mutedC());
+        searchRow.setBackground(glassChip(999));
+        ImageView searchIcon = icon(R.drawable.ic_search, 56, mutedC());
         FrameLayout.LayoutParams searchIconLp =
-                new FrameLayout.LayoutParams(60, 60);
+                new FrameLayout.LayoutParams(56, 56);
         searchIconLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         searchIconLp.leftMargin = 32;
         searchRow.addView(searchIcon, searchIconLp);
@@ -1260,13 +1464,16 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 8));
 
         // calendar view toggle
-        TextView calBtn = tv(t("calview"), 15, textC(), true);
-        calBtn.setBackground(glassChip( 40));
-        calBtn.setPadding(36, 24, 36, 24);
-        compoundIcon(calBtn, R.drawable.ic_calendar, textC());
+        TextView calBtn = tv(t("calview"), 14, accentOnGlass(), true);
+        calBtn.setBackground(glassBg(accentSoft(), 999, 0xFF, 0xFF));
+        calBtn.setPadding(34, 20, 34, 20);
+        compoundIcon(calBtn, R.drawable.ic_calendar, accentOnGlass());
         pressable(calBtn);
-        root.addView(calBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
+        LinearLayout.LayoutParams calLp = lp(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        calLp.gravity = Gravity.START;
+        root.addView(calBtn, margins(calLp, 0, 10, 0, 6));
         // CalendarView colours come from the theme (always light here), so
         // wrap it in a dark/light theme using textC()/mutedC() colours;
         // otherwise month/weekday/date text is unreadable in dark mode.
@@ -1303,21 +1510,17 @@ public class MainActivity extends Activity {
                 {"cat3", t("cat3")}, {"cat4", t("cat4")}};
         for (String[] f : filters) {
             final String key = f[0];
-            TextView chip = tv(f[1], 14, filter.equals(key) ? accentOnGlass() : textC(),
+            TextView chip = tv((filter.equals(key) ? "✓ " : "") + f[1], 14,
+                    filter.equals(key) ? accentOnGlass() : textC(),
                     filter.equals(key));
-            int chipIcon = "all".equals(key) ? R.drawable.ic_list
-                    : "today".equals(key) ? R.drawable.ic_calendar
-                    : "overdue".equals(key) ? R.drawable.ic_star
-                    : "done".equals(key) ? R.drawable.ic_check : R.drawable.ic_grid;
-            compoundIcon(chip, chipIcon, filter.equals(key) ? accentOnGlass() : textC());
             chip.setBackground(filter.equals(key)
-                    ? glassBg(dark ? 0xFF55565A : Color.WHITE, 40, 0xE8, 0xD8)
+                    ? glassBg(accentSoft(), 40, 0xFF, 0xFF)
                     : glassChip(40));
-            chip.setPadding(36, 18, 36, 18);
+            chip.setPadding(36, 17, 36, 17);
             pressable(chip);
             chip.setOnClickListener(v -> { filter = key; build(); });
             chipRow.addView(chip, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 16, 8));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 10, 14, 10));
         }
         hsv.addView(chipRow);
         root.addView(hsv);
@@ -1342,14 +1545,17 @@ public class MainActivity extends Activity {
 
     /** Floating + button (bottom-right, above the nav bar): opens add-task dialog. */
     private void addFab() {
-        ImageView fab = icon(R.drawable.ic_plus, 84, accentOnGlass());
-        fab.setBackground(glassBg(cardC(), 999, 0xFF, 0xFF));
+        ImageView fab = icon(R.drawable.ic_plus, 72, Color.WHITE);
+        // M3 Expressive FAB: large squircle in the primary colour,
+        // granular liquid-glass sheen over it.
+        fab.setBackground(bg(accent(), 40));
         fab.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline outline) {
-                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+                outline.setRoundRect(0, 0, view.getWidth(),
+                        view.getHeight(), expressiveRadius(40f));
             }
         });
-        fab.setPadding(42, 42, 42, 42);
+        fab.setPadding(40, 40, 40, 40);
         fab.setElevation(12f);
         fab.setClickable(true);
         fab.setFocusable(true);
@@ -1362,7 +1568,7 @@ public class MainActivity extends Activity {
                     .setStartDelay(140).setDuration(380)
                     .setInterpolator(new OvershootInterpolator(1.8f)).start();
         }
-        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(168, 168);
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(152, 152);
         fabLp.gravity = Gravity.BOTTOM | Gravity.END;
         fabLp.setMargins(0, 0, 56, 272);
         rootFrame.addView(fab, fabLp);
@@ -1473,9 +1679,7 @@ public class MainActivity extends Activity {
         View indicator = new View(this);
         // Brighter inner bubble/lens over the selected tab, as in the
         // reference video; unselected tabs sit straight on the glass.
-        indicator.setBackground(glassBg(
-                dark ? 0xFF55565A : Color.WHITE, 999,
-                0xFF, 0xFF));
+        indicator.setBackground(glassBg(accentSoft(), 999, 0xFF, 0xFF));
         // No elevation here: elevation would lift the bubble above the
         // tab row and wash out the selected icon/label under it.
         indicator.setAlpha(0f);
@@ -1495,7 +1699,7 @@ public class MainActivity extends Activity {
             cell.setPadding(8, 8, 8, 8);
             cell.setContentDescription(tabs[i]);
             cell.setFocusable(true);
-            ImageView icon = icon(tabIcons[i], 60,
+            ImageView icon = icon(tabIcons[i], 56,
                     idx == selectedTab ? accentOnGlass() : textC());
             LinearLayout.LayoutParams iconLp = lp(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1532,8 +1736,8 @@ public class MainActivity extends Activity {
             } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
                 if (Math.abs(e.getRawX() - downRawX[0]) > 16) {
                     dragged[0] = true;
-                    float target = Math.max(cellW * 0.14f, Math.min(cellW * 1.14f,
-                            e.getX() - 14 - cellW * 0.36f));
+                    float target = Math.max(cellW * 0.19f, Math.min(cellW * 1.19f,
+                            e.getX() - 14 - cellW * 0.31f));
                     // Direct follow: any chasing animation feels laggy.
                     indicator.animate().cancel();
                     indicator.setTranslationX(target);
@@ -1542,7 +1746,7 @@ public class MainActivity extends Activity {
                 }
             } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                 indicator.animate().scaleX(1f).scaleY(1f)
-                        .translationX(selectedTab * cellW + cellW * 0.14f)
+                        .translationX(selectedTab * cellW + cellW * 0.19f)
                         .setDuration(220).start();
             } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                 indicator.animate().scaleX(1f).scaleY(1f)
@@ -1562,7 +1766,7 @@ public class MainActivity extends Activity {
                     if (tabIconViews[selectedTab] != null) {
                         morphPop(tabIconViews[selectedTab]);
                     }
-                    indicator.animate().translationX(selectedTab * cellW + cellW * 0.14f)
+                    indicator.animate().translationX(selectedTab * cellW + cellW * 0.19f)
                             .setDuration(320)
                             .setInterpolator(new OvershootInterpolator(1.35f))
                             .start();
@@ -1597,7 +1801,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         navLp.gravity = Gravity.BOTTOM;
-        navLp.setMargins(64, 0, 64, 48);
+        navLp.setMargins(48, 0, 48, 40);
         rootFrame.addView(nav, navLp);
 
         if (!navShownOnce) {
@@ -1617,11 +1821,11 @@ public class MainActivity extends Activity {
                 return;
             }
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
-                    Math.max(0, (int) (cellW * 0.72f)), Math.max(0, nav.getHeight() - 40));
+                    Math.max(0, (int) (cellW * 0.62f)), Math.max(0, nav.getHeight() - 32));
             ilp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
             indicator.setLayoutParams(ilp);
-            float from = prevTab * cellW + cellW * 0.14f;
-            float to = selectedTab * cellW + cellW * 0.14f;
+            float from = prevTab * cellW + cellW * 0.19f;
+            float to = selectedTab * cellW + cellW * 0.19f;
             indicator.setTranslationX(from);
             indicator.setAlpha(1f);
             if (lensSettle) {
@@ -1673,19 +1877,19 @@ public class MainActivity extends Activity {
             view.setMinimumHeight(112);
             view.setClickable(true);
             view.setFocusable(true);
-            leadIcon = icon(icons[selected], 48, accentOnGlass());
+            leadIcon = icon(icons[selected], 56, accentOnGlass());
             label = tv(items[selected], 14, textC(), true);
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setGravity(Gravity.CENTER);
-            ImageView chev = icon(R.drawable.ic_chevron_down, 40, mutedC());
-            LinearLayout.LayoutParams iconLp = lp(48, 48, 0);
+            ImageView chev = icon(R.drawable.ic_chevron_down, 44, mutedC());
+            LinearLayout.LayoutParams iconLp = lp(56, 56, 0);
             iconLp.gravity = Gravity.CENTER_VERTICAL;
             view.addView(leadIcon, iconLp);
             LinearLayout.LayoutParams labelLp = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             labelLp.gravity = Gravity.CENTER_VERTICAL;
             view.addView(label, margins(labelLp, 8, 0, 8, 0));
-            LinearLayout.LayoutParams chevLp = lp(40, 40, 0);
+            LinearLayout.LayoutParams chevLp = lp(44, 44, 0);
             chevLp.gravity = Gravity.CENTER_VERTICAL;
             view.addView(chev, chevLp);
             view.setOnClickListener(v -> showChooser(this));
@@ -1986,11 +2190,14 @@ public class MainActivity extends Activity {
             statsLine.setText(String.format(t("statsfmt"), tasks.size(), done)
                     + "\n" + String.format(t("duefmt"), dueToday, overdue));
         }
-        boolean any = false;
+        ArrayList<Task> visible = new ArrayList<>();
         for (Task task : tasks) {
-            if (!matches(task, todayStart)) continue;
-            any = true;
-            listBox.addView(taskRow(task));
+            if (matches(task, todayStart)) visible.add(task);
+        }
+        boolean any = !visible.isEmpty();
+        for (int i = 0; i < visible.size(); i++) {
+            listBox.addView(taskRow(visible.get(i),
+                    i == 0, i == visible.size() - 1));
         }
         if (!any) {
             TextView empty = tv(t("empty"), 15, mutedC(), false);
@@ -2028,12 +2235,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private View taskRow(final Task task) {
+    private View taskRow(final Task task, boolean first, boolean last) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.HORIZONTAL);
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setBackground(solidGlassCard(32));
-        item.setPadding(32, 28, 32, 28);
+        item.setBackground(glassRow(first, last));
+        item.setPadding(30, 30, 24, 30);
 
         CheckBox cb = new CheckBox(this);
         cb.setButtonTintList(ColorStateList.valueOf(
@@ -2044,7 +2251,7 @@ public class MainActivity extends Activity {
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
-        TextView title = tv(task.title, 17, textC(), false);
+        TextView title = tv(task.title, 16, textC(), !task.done);
         if (task.done) {
             title.setPaintFlags(title.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
             title.setTextColor(mutedC());
@@ -2054,9 +2261,22 @@ public class MainActivity extends Activity {
                 + " · " + t("priority") + pris()[task.pri]
                 + (task.repeat > 0 ? " · " + reps()[task.repeat] : "")
                 + (task.due > 0 ? " · " + t("duelabel") + " " + fmt(task.due) : "");
-        mid.addView(tv(meta, 13, mutedC(), false));
+        mid.addView(tv(meta, 14, mutedC(), false));
         mid.setOnClickListener(v -> editTask(task));
         item.addView(mid, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        // Priority badge: expressive shape + colour (high = error
+        // container, medium = secondary container, low = plain glass).
+        TextView priBadge = tv(pris()[task.pri], 12,
+                task.pri == 2 ? (dark ? 0xFFF2B8B5 : 0xFFB3261E)
+                        : accentOnGlass(), true);
+        priBadge.setGravity(Gravity.CENTER);
+        priBadge.setPadding(22, 10, 22, 10);
+        priBadge.setBackground(glassBg(task.pri == 2
+                ? (dark ? 0xFF8C1D18 : 0xFFF9DEDC) : accentSoft(),
+                999, 0xFF, 0xFF));
+        item.addView(priBadge, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 12, 0, 4, 0));
 
         ImageView calBtn = icon(R.drawable.ic_calendar_plus, 76, textC());
         calBtn.setPadding(16, 16, 16, 16);
@@ -2132,7 +2352,7 @@ public class MainActivity extends Activity {
         row.foreground = item;
         LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
-        p.setMargins(0, 0, 0, 16);
+        p.setMargins(0, 0, 0, 8);
         row.setLayoutParams(p);
         return row;
     }
@@ -2260,14 +2480,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean containsAny(String s, String... keys) {
-        for (String k : keys) if (s.contains(k)) return true;
-        return false;
-    }
 
 
     // ---------- JSON backup export / import (Storage Access Framework) ----------
-    // Backup contains tasks only: API keys and AI history are never exported.
+    // Backup contains tasks only.
     private void startExportBackup() {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -2619,7 +2835,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------- settings tab: shown in the main screen via the bottom menu ----------
-    // (AI / stats / language / dark / theme / widget / backup / about --
+    // (stats / language / dark / theme / widget / backup / about --
     //  replay-tutorial and check-for-updates live inside About)
     private void addSettingsContent(LinearLayout page) {
         // header: title only (bottom menu switches back to tasks)
@@ -2627,19 +2843,19 @@ public class MainActivity extends Activity {
         setHead.setOrientation(LinearLayout.HORIZONTAL);
         setHead.setGravity(Gravity.CENTER_VERTICAL);
         setHead.addView(icon(R.drawable.ic_settings, 84, textC()));
-        TextView setTitle = tv(t("settings"), 26, textC(), true);
+        TextView setTitle = tv(t("settings"), 28, textC(), true);
         setTitle.setPadding(24, 0, 0, 0);
         setHead.addView(setTitle);
         page.addView(setHead);
 
         // static new logo at the top of Settings (no animation)
-        LinearLayout.LayoutParams settingsLogoLp = lp(dp(72), dp(72), 0);
+        LinearLayout.LayoutParams settingsLogoLp = lp(dp(56), dp(56), 0);
         settingsLogoLp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(logoView(72), margins(settingsLogoLp, 0, 28, 0, 4));
+        page.addView(logoView(56), margins(settingsLogoLp, 0, 24, 0, 2));
 
         TextView sub = tv(t("settingsub"), 15, mutedC(), false);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(24, 16, 24, 36);
+        sub.setPadding(24, 12, 24, 28);
         page.addView(sub);
 
         // one card holding every settings row
@@ -2650,29 +2866,38 @@ public class MainActivity extends Activity {
         page.addView(card, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
 
-        settingRow(card, R.drawable.ic_sparkles, t("aiask"), "", v -> aiPage());
         settingRow(card, R.drawable.ic_chart, t("stats"), "", v -> statsPage());
-        settingRow(card, R.drawable.ic_globe, t("langopt"), LANG_FLAGS[lang] + " " + LANG_NAMES[lang], v -> languageDialog());
-        // Label names the mode you switch TO; the value names the
-        // current one, so the row never reads "dark mode: on" while
-        // already dark.
+        settingRow(card, R.drawable.ic_globe, t("langopt"),
+                langFollowSystem ? t("followlang")
+                        : LANG_FLAGS[lang] + " " + LANG_NAMES[lang],
+                v -> languageDialog());
+        // Stable label; the value names the current mode, so the row
+        // never reads as the opposite of what is on screen.
         settingRow(card, dark ? R.drawable.ic_sun : R.drawable.ic_moon,
-                t(dark ? "lightopt" : "darkopt"),
-                t(dark ? "darkcur" : "lightcur"), v -> {
-            dark = !dark;
-            prefs().edit().putBoolean("dark", dark).apply();
-            rebuildWithCrossfade();
-        });
+                t("darklightopt"),
+                darkMode == 0
+                        ? t("followdark") + " · " + t(dark ? "darkcur" : "lightcur")
+                        : t(darkMode == 2 ? "darkmode" : "lightmode"),
+                v -> darkModeDialog());
         settingRow(card, R.drawable.ic_star, t("themeopt"), t("theme" + themeIdx), v -> themeDialog());
-        settingRow(card, R.drawable.ic_grid, t("addwidget"), "", v -> addHomeWidget());
-        settingRow(card, R.drawable.ic_upload, t("exportbackup"), t("backupdetail"), v -> startExportBackup());
-        settingRow(card, R.drawable.ic_download, t("importbackup"), t("backupdetail"), v -> startImportBackup());
-        settingRow(card, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
+        LinearLayout card2 = new LinearLayout(this);
+        card2.setOrientation(LinearLayout.VERTICAL);
+        card2.setBackground(glassCard(32));
+        card2.setPadding(12, 12, 12, 12);
+        page.addView(card2, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
+        settingRow(card2, R.drawable.ic_grid, t("addwidget"), "", v -> addHomeWidget());
+        settingRow(card2, R.drawable.ic_upload, t("exportbackup"), t("backupdetail"), v -> startExportBackup());
+        settingRow(card2, R.drawable.ic_download, t("importbackup"), t("backupdetail"), v -> startImportBackup());
+        settingRow(card2, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
 
         if (animateSettingsEntry) {
             animateSettingsEntry = false;
             for (int i = 0; i < card.getChildCount(); i++) {
                 animateIn(card.getChildAt(i), i * 30L);
+            }
+            for (int i = 0; i < card2.getChildCount(); i++) {
+                animateIn(card2.getChildAt(i), (card.getChildCount() + i) * 30L);
             }
         } else {
             page.setAlpha(1f);
@@ -2734,11 +2959,13 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(36, 34, 28, 34);
+        row.setPadding(28, 26, 24, 26);
         row.setBackground(glassChip( 28));
         pressable(row);
         row.setOnClickListener(action);
-        ImageView rowIcon = icon(iconRes, 56, accentOnGlass());
+        ImageView rowIcon = icon(iconRes, 96, accentOnGlass());
+        rowIcon.setPadding(20, 20, 20, 20);
+        rowIcon.setBackground(glassBg(accentSoft(), 999, 0xFF, 0xFF));
         row.addView(rowIcon);
         TextView rowLabel = tv(label, 17, textC(), false);
         rowLabel.setPadding(28, 0, 0, 0);
@@ -2749,9 +2976,10 @@ public class MainActivity extends Activity {
             d.setPadding(16, 0, 8, 0);
             row.addView(d);
         }
-        row.addView(icon(R.drawable.ic_chevron_right, 48, mutedC()));
+        row.addView(icon(R.drawable.ic_chevron_right, 52, mutedC()));
+        // Connected group: hairline gaps between rows (M3 Expressive).
         parent.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 3, 0, 3));
     }
 
 
@@ -3054,7 +3282,8 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setTextColor(primary ? Color.WHITE : textC());
         b.setBackground(primary ? bg(accent(), 48) : glassChip(48));
-        b.setPadding(48, 28, 48, 28);
+        b.setTextSize(15);
+        b.setPadding(40, 12, 40, 12);
         return b;
     }
 
@@ -3063,16 +3292,16 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(72, 84, 72, 72);
+        page.setPadding(64, 56, 64, 48);
         page.setBackground(pageBgDrawable());
 
-        LinearLayout.LayoutParams logoLp = lp(dp(96), dp(96), 0);
+        LinearLayout.LayoutParams logoLp = lp(dp(64), dp(64), 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(logoView(96), logoLp);
+        page.addView(logoView(64), logoLp);
 
-        TextView name = tv("Tasks", 32, textC(), true);
+        TextView name = tv("Tasks", 28, textC(), true);
         name.setGravity(Gravity.CENTER);
-        name.setPadding(0, 40, 0, 12);
+        name.setPadding(0, 24, 0, 8);
         page.addView(name);
         TextView version = tv(t("version"), 16, mutedC(), true);
         version.setGravity(Gravity.CENTER);
@@ -3083,14 +3312,14 @@ public class MainActivity extends Activity {
         page.addView(author);
         TextView intro = tv(t("aboutbody"), 16, textC(), false);
         intro.setGravity(Gravity.CENTER);
-        intro.setPadding(0, 48, 0, 56);
+        intro.setPadding(0, 20, 0, 24);
         page.addView(intro);
 
         Button changelogBtn = pageButton(t("changelog"), false);
         compoundIcon(changelogBtn, R.drawable.ic_list, textC());
         changelogBtn.setOnClickListener(v -> changelogPage());
         page.addView(changelogBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
         // Replay tutorial + check for updates live here in About.
         // Neither dismisses About first: the tutorial / checking dialog
         // opens on top of this page, so there is no flash of Settings
@@ -3103,26 +3332,26 @@ public class MainActivity extends Activity {
             if (changed) { dlg.dismiss(); aboutPage(); }
         }));
         page.addView(tutorialBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
         Button updateBtn = pageButton(t("updateopt") + "  " + currentVersionName(), false);
         compoundIcon(updateBtn, R.drawable.ic_update, textC());
         updateBtn.setOnClickListener(v -> checkForUpdate());
         page.addView(updateBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
         Button privacyBtn = pageButton(t("privacy"), false);
         compoundIcon(privacyBtn, R.drawable.ic_info, textC());
         privacyBtn.setOnClickListener(v -> legalPage(true));
         page.addView(privacyBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
         Button termsBtn = pageButton(t("terms"), false);
         compoundIcon(termsBtn, R.drawable.ic_book, textC());
         termsBtn.setOnClickListener(v -> legalPage(false));
         page.addView(termsBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
         // contact links below Terms, above Close (low-key row)
         TextView contactTitle = tv(t("contact"), 13, mutedC(), false);
         contactTitle.setGravity(Gravity.CENTER);
-        contactTitle.setPadding(0, 12, 0, 16);
+        contactTitle.setPadding(0, 8, 0, 10);
         page.addView(contactTitle);
         LinearLayout contactRow = new LinearLayout(this);
         contactRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -3136,7 +3365,23 @@ public class MainActivity extends Activity {
         contactRow.addView(contactItem(R.drawable.ic_github, "GitHub", textC(),
                 "https://github.com/shihaobaoya1/xkc-tasks"));
         page.addView(contactRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 36));
+                128, 0), 0, 0, 0, 2));
+        LinearLayout contactRow2 = new LinearLayout(this);
+        contactRow2.setOrientation(LinearLayout.HORIZONTAL);
+        contactRow2.setGravity(Gravity.CENTER);
+        contactRow2.addView(contactItem(R.drawable.ic_mastodon, "Mastodon", 0,
+                "https://mastodon.social/@xkchen"));
+        contactRow2.addView(contactItem(R.drawable.ic_deltachat, "Delta Chat", 0,
+                "https://i.delta.chat/#9E895D4AF0F6F46D8745706645F4D1C184BFE6AB&v=3&i=2rp3nT3761WgHA5knLqS6gMR&s=2VZLmXe_GYGaNnDFoaP94Ghm&a=49iga2vpm%40nine.testrun.org&n=%E5%B0%8F%E5%8F%AF%E8%BE%B0"));
+        // keep the second row's columns the same width as the first
+        for (int i = 0; i < 2; i++) {
+            View contactSpacer = new View(this);
+            contactSpacer.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            contactRow2.addView(contactSpacer);
+        }
+        page.addView(contactRow2, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                128, 0), 0, 0, 0, 16));
 
         Button closeBtn = pageButton(t("close"), true);
         closeBtn.setOnClickListener(v -> dlg.dismiss());
@@ -3168,20 +3413,20 @@ public class MainActivity extends Activity {
         // Equal-width columns so labels (Discord / Telegram) are never truncated
         item.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        item.setPadding(12, 16, 12, 16);
+        item.setPadding(10, 4, 10, 4);
         item.setClickable(true);
         item.setFocusable(true);
         item.setContentDescription(label);
         ImageView iv = new ImageView(this);
         iv.setImageResource(res);
         if (tint != 0) iv.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(72, 72));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(64, 64));
         item.addView(iv);
         TextView tvLabel = tv(label, 11, mutedC(), false);
         tvLabel.setGravity(Gravity.CENTER);
         tvLabel.setSingleLine(true);
         tvLabel.setEllipsize(null);
-        tvLabel.setPadding(0, 10, 0, 0);
+        tvLabel.setPadding(0, 6, 0, 0);
         item.addView(tvLabel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -3202,7 +3447,7 @@ public class MainActivity extends Activity {
         final Dialog dlg = fullPageDialog();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(72, 84, 72, 72);
+        page.setPadding(64, 56, 64, 48);
         page.setBackground(pageBgDrawable());
         TextView title = tv(t("changelog"), 26, textC(), true);
         title.setPadding(0, 0, 0, 36);
@@ -3234,7 +3479,7 @@ public class MainActivity extends Activity {
         final Dialog dlg = fullPageDialog();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(72, 84, 72, 72);
+        page.setPadding(64, 56, 64, 48);
         page.setBackground(pageBgDrawable());
 
         TextView title = tv(privacy ? t("privacy") : t("terms"), 26, textC(), true);
@@ -3303,37 +3548,90 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
+    private boolean systemDark() {
+        return (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+    private boolean resolveDark() {
+        return darkMode == 0 ? systemDark() : darkMode == 2;
+    }
+    /** Apply a dark/light choice and refresh the widget at once, so
+     *  the home-screen widget never waits for an app restart. */
+    private void applyDarkMode(int mode) {
+        darkMode = mode;
+        dark = resolveDark();
+        prefs().edit().putInt("darkMode", darkMode)
+                .putBoolean("dark", dark).apply();
+        TodayTasksWidget.updateAll(this);
+        rebuildWithCrossfade();
+    }
+    private void darkModeDialog() {
+        String[] items = {
+                "📱 " + t("followdark")
+                        + (darkMode == 0 ? " ✓" + t("current") : ""),
+                "☀️ " + t("lightmode")
+                        + (darkMode == 1 ? " ✓" + t("current") : ""),
+                "🌙 " + t("darkmode")
+                        + (darkMode == 2 ? " ✓" + t("current") : "")};
+        showPickDialog(t("darklightopt"), items, darkMode, w -> {
+            if (w != darkMode) applyDarkMode(w);
+        });
+    }
+
     private void themeDialog() {
-        String[] items = new String[THEME_ACCENTS.length];
-        for (int i = 0; i < items.length; i++) {
-            items[i] = THEME_DOTS[i] + " " + t("theme" + i)
+        String[] items = new String[THEME_ORDER.length];
+        int selected = 0;
+        for (int pos = 0; pos < items.length; pos++) {
+            int i = THEME_ORDER[pos];
+            if (i == themeIdx) selected = pos;
+            items[pos] = THEME_DOTS[i] + " " + t("theme" + i)
                     + (i == themeIdx ? " ✓" + t("current") : "");
         }
-        showPickDialog(t("themeopt"), items, themeIdx, w -> {
+        showPickDialog(t("themeopt"), items, selected, pos -> {
+            int w = THEME_ORDER[pos];
             if (w == themeIdx) return;
             themeIdx = w;
             prefs().edit().putInt("themeIdx", themeIdx).apply();
+            TodayTasksWidget.updateAll(this);
             rebuildWithCrossfade();
         });
     }
 
     private void languageDialog() {
-        String[] items = new String[LANG_NAMES.length];
-        int selectedPos = 0;
+        // "Follow system language" is first and is the default.
+        String[] items = new String[LANG_NAMES.length + 1];
+        items[0] = "📱" + (langFollowSystem ? " ✓ " : " ") + t("followlang")
+                + (langFollowSystem ? t("current") : "");
+        int selectedPos = langFollowSystem ? 0 : 1;
         for (int pos = 0; pos < LANG_ORDER.length; pos++) {
             int i = LANG_ORDER[pos];
-            if (i == lang) selectedPos = pos;
-            items[pos] = LANG_FLAGS[i] + (i == lang ? " ✓ " : " ") + LANG_NAMES[i]
-                    + (i == lang ? t("current") : "");
+            boolean sel = !langFollowSystem && i == lang;
+            if (sel) selectedPos = pos + 1;
+            items[pos + 1] = LANG_FLAGS[i] + (sel ? " ✓ " : " ") + LANG_NAMES[i]
+                    + (sel ? t("current") : "");
         }
         showPickDialog(t("setlang"), items, selectedPos,
-                w -> setLanguage(LANG_ORDER[w]));
+                w -> setLanguage(w == 0 ? -1 : LANG_ORDER[w - 1]));
     }
 
+    /** idx -1 = follow the system language (the default). */
     private void setLanguage(int idx) {
-        if (idx == lang) return; // already this language: no rebuild, no flash
-        lang = idx;
-        prefs().edit().putInt("langIdx", lang).apply();
+        if (idx < 0) {
+            if (langFollowSystem) return;
+            langFollowSystem = true;
+            lang = systemLang();
+            prefs().edit().putBoolean("langFollow", true)
+                    .putInt("langIdx", lang).apply();
+        } else {
+            if (!langFollowSystem && idx == lang) return;
+            langFollowSystem = false;
+            lang = idx;
+            prefs().edit().putBoolean("langFollow", false)
+                    .putInt("langIdx", lang).apply();
+                    TodayTasksWidget.updateAll(this);
+        }
+        TodayTasksWidget.updateAll(this);
         rebuildWithCrossfade();
     }
 
@@ -3350,8 +3648,23 @@ public class MainActivity extends Activity {
                 tasks.size(), done, pct, dueToday, overdue));
     }
 
-    // ---------- onboarding: language -> theme -> add -> bottom bar -> done ----------
+    // ---------- onboarding: language -> dark/light -> theme -> add -> bottom bar -> done ----------
     private interface OnboardingDone { void run(boolean uiChanged); }
+
+    /** Onboarding page change: fade out, swap content, fade in. */
+    private void fadeToStep(View page, int[] step, int target, Runnable render) {
+        page.animate().cancel();
+        page.animate().alpha(0f).translationY(14f).setDuration(170)
+                .withEndAction(() -> {
+                    step[0] = target;
+                    render.run();
+                    page.setTranslationY(-14f);
+                    page.animate().alpha(1f).translationY(0f)
+                            .setDuration(300)
+                            .setInterpolator(new OvershootInterpolator(0.9f))
+                            .start();
+                }).start();
+    }
 
     private void onboarding() { onboarding(null); }
 
@@ -3360,11 +3673,11 @@ public class MainActivity extends Activity {
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(72, 84, 72, 72);
+        page.setPadding(64, 56, 64, 48);
         page.setBackground(pageBgDrawable());
 
         ImageView logo = logoView(); // 80dp
-        LinearLayout.LayoutParams logoLp = lp(dp(80), dp(80), 0);
+        LinearLayout.LayoutParams logoLp = lp(dp(62), dp(62), 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(logo, logoLp);
 
@@ -3372,33 +3685,39 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams obIconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0);
         obIconLp.gravity = Gravity.CENTER_HORIZONTAL;
-        obIconLp.setMargins(0, 40, 0, 8);
+        obIconLp.setMargins(0, 22, 0, 4);
         page.addView(icon, obIconLp);
-        final TextView title = tv("", 26, textC(), true);
+        final TextView title = tv("", 24, textC(), true);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, 24, 0, 20);
+        title.setPadding(0, 14, 0, 12);
         page.addView(title);
         final TextView body = tv("", 16, mutedC(), false);
         body.setGravity(Gravity.CENTER);
         page.addView(body);
         final TextView dots = tv("", 16, accentOnGlass(), false);
         dots.setGravity(Gravity.CENTER);
-        dots.setPadding(0, 40, 0, 28);
+        dots.setPadding(0, 18, 0, 14);
         page.addView(dots);
 
         // language buttons (only visible on page 0)
         final LinearLayout langBox = new LinearLayout(this);
         langBox.setOrientation(LinearLayout.VERTICAL);
         final Button[] langBtns = new Button[LANG_NAMES.length];
+        final Button followLangBtn = new Button(this);
         // theme style buttons (only visible on page 1): same six styles
         // as Settings > Theme style, applied instantly like language.
         final LinearLayout themeBox = new LinearLayout(this);
         themeBox.setOrientation(LinearLayout.VERTICAL);
         final Button[] themeBtns = new Button[THEME_ACCENTS.length];
+        // dark/light buttons (only visible on page 1, the second page)
+        final LinearLayout darkBox = new LinearLayout(this);
+        darkBox.setOrientation(LinearLayout.VERTICAL);
+        final Button[] darkBtns = new Button[3];
         final int[] step = {0};
         final boolean[] uiChanged = {false};
-        final int[] icons = {R.drawable.ic_globe, R.drawable.ic_star,
-                R.drawable.ic_check, R.drawable.ic_grid, R.drawable.ic_sparkles};
+        final int[] icons = {R.drawable.ic_globe, R.drawable.ic_moon,
+                R.drawable.ic_star, R.drawable.ic_check, R.drawable.ic_grid,
+                R.drawable.ic_star};
         final Button prev = new Button(this);
         final Button next = new Button(this);
         // legal buttons + agree hint (only visible on last page)
@@ -3420,8 +3739,8 @@ public class MainActivity extends Activity {
         final int[] lastStep = {-1};
         final Runnable render = new Runnable() {
             @Override public void run() {
-                String[] titleKeys = {"ob0t", "obthemet", "ob1t", "ob2t", "ob3t"};
-                String[] bodyKeys = {"ob0b", "obthemeb", "ob1b", "ob2b", "ob3b"};
+                String[] titleKeys = {"ob0t", "obdarkt", "obthemet", "ob1t", "ob2t", "ob3t"};
+                String[] bodyKeys = {"ob0b", "obdarkb", "obthemeb", "ob1b", "ob2b", "ob3b"};
                 icon.setImageResource(icons[step[0]]);
                 icon.setColorFilter(accentOnGlass(), PorterDuff.Mode.SRC_IN);
                 // icon morph pop on page change only (not language/theme
@@ -3438,11 +3757,12 @@ public class MainActivity extends Activity {
                 title.setText(t(titleKeys[step[0]]));
                 body.setText(t(bodyKeys[step[0]]));
                 StringBuilder d = new StringBuilder();
-                for (int i = 0; i < 5; i++) d.append(i == step[0] ? "● " : "○ ");
+                for (int i = 0; i < 6; i++) d.append(i == step[0] ? "● " : "○ ");
                 dots.setText(d.toString().trim());
                 langBox.setVisibility(step[0] == 0 ? View.VISIBLE : View.GONE);
-                themeBox.setVisibility(step[0] == 1 ? View.VISIBLE : View.GONE);
-                legalBox.setVisibility(step[0] == 4 ? View.VISIBLE : View.GONE);
+                darkBox.setVisibility(step[0] == 1 ? View.VISIBLE : View.GONE);
+                themeBox.setVisibility(step[0] == 2 ? View.VISIBLE : View.GONE);
+                legalBox.setVisibility(step[0] == 5 ? View.VISIBLE : View.GONE);
                 agreeText.setText(t("agreehint"));
                 agreeText.setTextColor(mutedC());
                 obPrivacyBtn.setText(t("privacy"));
@@ -3451,11 +3771,29 @@ public class MainActivity extends Activity {
                 obTermsBtn.setText(t("terms"));
                 obTermsBtn.setTextColor(textC());
                 obTermsBtn.setBackground(glassChip( 48));
+                followLangBtn.setText("📱" + (langFollowSystem ? " ✓ " : " ")
+                        + t("followlang")
+                        + (langFollowSystem ? t("current") : ""));
+                followLangBtn.setBackground(langFollowSystem
+                        ? glassBg(accentSoft(), 28) : glassCard(28));
+                followLangBtn.setTextColor(langFollowSystem
+                        ? accentOnGlass() : textC());
                 for (int i = 0; i < LANG_NAMES.length; i++) {
-                    langBtns[i].setText(LANG_FLAGS[i] + (i == lang ? " ✓ " : " ")
-                            + LANG_NAMES[i] + (i == lang ? t("current") : ""));
-                    langBtns[i].setBackground(i == lang ? glassChip(28) : glassCard(28));
+                    boolean sel = !langFollowSystem && i == lang;
+                    langBtns[i].setText(LANG_FLAGS[i] + (sel ? " ✓ " : " ")
+                            + LANG_NAMES[i] + (sel ? t("current") : ""));
+                    langBtns[i].setBackground(sel ? glassChip(28) : glassCard(28));
                     langBtns[i].setTextColor(textC());
+                }
+                String[] darkLabels = {"📱 " + t("followdark"),
+                        "☀️ " + t("lightmode"), "🌙 " + t("darkmode")};
+                for (int i = 0; i < 3; i++) {
+                    boolean sel = i == darkMode;
+                    darkBtns[i].setText(darkLabels[i]
+                            + (sel ? " ✓" + t("current") : ""));
+                    darkBtns[i].setBackground(sel
+                            ? glassBg(accentSoft(), 28) : glassCard(28));
+                    darkBtns[i].setTextColor(sel ? accentOnGlass() : textC());
                 }
                 for (int i = 0; i < THEME_ACCENTS.length; i++) {
                     if (themeBtns[i] == null) continue;
@@ -3470,55 +3808,102 @@ public class MainActivity extends Activity {
                 next.setBackground(bg(accent(), 48));
                 prev.setText(t("prev"));
                 compoundIcon(prev, R.drawable.ic_chevron_left, textC());
-                compoundIcon(next, step[0] == 4 ? R.drawable.ic_check : R.drawable.ic_chevron_right, Color.WHITE);
+                compoundIcon(next, step[0] == 5 ? R.drawable.ic_check : R.drawable.ic_chevron_right, Color.WHITE);
                 compoundIcon(obPrivacyBtn, R.drawable.ic_info, textC());
                 compoundIcon(obTermsBtn, R.drawable.ic_book, textC());
                 prev.setVisibility(step[0] == 0 ? View.INVISIBLE : View.VISIBLE);
-                next.setText(step[0] == 4 ? t("start") : t("next"));
+                next.setText(step[0] == 5 ? t("start") : t("next"));
             }
         };
 
+        followLangBtn.setAllCaps(false);
+        followLangBtn.setSingleLine(true);
+        followLangBtn.setGravity(Gravity.CENTER);
+        followLangBtn.setTextSize(15);
+        followLangBtn.setPadding(36, 7, 36, 7);
+        followLangBtn.setOnClickListener(v -> {
+            if (!langFollowSystem) {
+                langFollowSystem = true;
+                lang = systemLang();
+                prefs().edit().putBoolean("langFollow", true)
+                        .putInt("langIdx", lang).apply();
+                TodayTasksWidget.updateAll(this);
+                uiChanged[0] = true;
+            }
+            render.run();
+        });
+        langBox.addView(followLangBtn, margins(lp(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
         for (int pos = 0; pos < LANG_ORDER.length; pos++) {
             final int idx = LANG_ORDER[pos];
             Button b = new Button(this);
             b.setAllCaps(false);
             b.setSingleLine(true);
             b.setGravity(Gravity.CENTER);
-            b.setTextSize(17);
-            b.setPadding(48, 24, 48, 24);
+            b.setTextSize(15);
+            b.setPadding(36, 7, 36, 7);
             b.setOnClickListener(v -> {
-                if (idx != lang) {
+                if (langFollowSystem || idx != lang) {
+                    langFollowSystem = false;
                     lang = idx;
-                    prefs().edit().putInt("langIdx", lang).apply();
+                    prefs().edit().putBoolean("langFollow", false)
+                            .putInt("langIdx", lang).apply();
                     uiChanged[0] = true; // rebuild main UI on dismiss, not behind
                 }
-                render.run(); // in place, no alpha dip / flash
+                render.run();
             });
             langBtns[idx] = b;
             langBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
         }
-        for (int i = 0; i < THEME_ACCENTS.length; i++) {
-            final int idx = i;
+        for (int i = 0; i < 3; i++) {
+            final int mode = i;
             Button b = new Button(this);
             b.setAllCaps(false);
             b.setSingleLine(true);
             b.setGravity(Gravity.CENTER);
-            b.setTextSize(17);
-            b.setPadding(48, 24, 48, 24);
+            b.setTextSize(15);
+            b.setPadding(36, 7, 36, 7);
+            b.setOnClickListener(v -> {
+                if (mode != darkMode) {
+                    darkMode = mode;
+                    dark = resolveDark();
+                    prefs().edit().putInt("darkMode", darkMode)
+                            .putBoolean("dark", dark).apply();
+                    TodayTasksWidget.updateAll(this);
+                    uiChanged[0] = true;
+                }
+                render.run(); // in place; page colours update at once
+            });
+            darkBtns[i] = b;
+            darkBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
+        }
+        for (int pos = 0; pos < THEME_ORDER.length; pos++) {
+            final int idx = THEME_ORDER[pos];
+            Button b = new Button(this);
+            b.setAllCaps(false);
+            b.setSingleLine(true);
+            b.setGravity(Gravity.CENTER);
+            b.setTextSize(15);
+            b.setPadding(36, 7, 36, 7);
             b.setOnClickListener(v -> {
                 if (idx != themeIdx) {
                     themeIdx = idx;
                     prefs().edit().putInt("themeIdx", themeIdx).apply();
+                    TodayTasksWidget.updateAll(this);
                     uiChanged[0] = true; // rebuild main UI on dismiss, not behind
                 }
                 render.run(); // in place, no flash; colours update at once
             });
             themeBtns[idx] = b;
             themeBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
         }
         page.addView(langBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        page.addView(darkBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
         page.addView(themeBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
@@ -3530,7 +3915,7 @@ public class MainActivity extends Activity {
         prev.setBackground(glassChip( 48));
         prev.setPadding(0, 24, 0, 24);
         prev.setOnClickListener(v -> {
-            if (step[0] > 0) { step[0]--; render.run(); }
+            if (step[0] > 0) fadeToStep(page, step, step[0] - 1, render);
         });
         page.addView(prev, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 16));
@@ -3540,18 +3925,20 @@ public class MainActivity extends Activity {
         next.setBackground(bg(accent(), 48));
         next.setPadding(0, 30, 0, 30);
         next.setOnClickListener(v -> {
-            if (step[0] >= 4) {
+            if (step[0] >= 5) {
                 prefs().edit().putBoolean("onboarded", true).apply();
-                dlg.dismiss();
+                page.animate().alpha(0f).setDuration(220)
+                        .withEndAction(dlg::dismiss).start();
             } else {
-                step[0]++;
-                render.run();
+                fadeToStep(page, step, step[0] + 1, render);
             }
         });
         page.addView(next, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
 
         render.run();
+        page.setAlpha(0f);
+        page.animate().alpha(1f).setDuration(360).start();
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setBackgroundColor(Color.TRANSPARENT);
@@ -3564,617 +3951,6 @@ public class MainActivity extends Activity {
             if (onDone != null) onDone.run(uiChanged[0]);
         });
         dlg.show();
-    }
-
-    // ---------- AI chat ----------
-    private void keyDialog() {
-        LinearLayout box = dialogCard();
-        box.addView(dialogTitle(t("keytitle")), margins(
-                lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
-        final String[] providers = {"deepseek", "openai", "gemini"};
-        String savedProvider = prefs().getString("provider", "deepseek");
-        int savedIdx = 0;
-        for (int i = 0; i < providers.length; i++) {
-            if (providers[i].equals(savedProvider)) savedIdx = i;
-        }
-        Chooser providerSp = chooser("AI", new String[]{"DeepSeek", "OpenAI", "Gemini"},
-                new int[]{R.drawable.ic_deepseek, R.drawable.ic_openai,
-                        R.drawable.ic_gemini}, savedIdx);
-        providerSp.brandIcons = true;
-        providerSp.leadIcon.clearColorFilter();
-        providerSp.leadIcon.setBackground(glassBg(Color.WHITE, 999, 0xFF, 0xFF));
-        providerSp.leadIcon.setPadding(6, 6, 6, 6);
-        box.addView(providerSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
-        EditText keyIn = new EditText(this);
-        keyIn.setHint(t("keyhint"));
-        keyIn.setText(prefs().getString(savedProvider + "key", ""));
-        keyIn.setTextColor(textC());
-        keyIn.setHintTextColor(mutedC());
-        keyIn.setBackground(glassChip( 24));
-        keyIn.setPadding(32, 28, 32, 28);
-        keyIn.setSingleLine(true);
-        // Switching provider loads that provider's own saved key.
-        providerSp.onSelected = () -> keyIn.setText(
-                prefs().getString(providers[providerSp.selected] + "key", ""));
-        box.addView(keyIn);
-        Dialog dlg = createStyledDialog(box, 0.9f, true);
-        box.addView(dialogButtonRow(dlg, t("cancel"), null, t("save"), () -> {
-                    String provider = providers[providerSp.selected];
-                    prefs().edit()
-                            .putString("provider", provider)
-                            .putString(provider + "key", keyIn.getText().toString().trim())
-                            .apply();
-                    Toast.makeText(this, t("keysaved"), Toast.LENGTH_SHORT).show();
-                }, false), margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
-        dlg.show();
-    }
-
-    private void aiPage() {
-        final Dialog dlg = fullPageDialog();
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackground(pageBgDrawable());
-        page.setPadding(56, 84, 56, 40);
-
-        final LinearLayout chat = new LinearLayout(this);
-        chat.setOrientation(LinearLayout.VERTICAL);
-        chat.setPadding(8, 24, 8, 24);
-        final ScrollView chatScroll = new ScrollView(this);
-        chatScroll.addView(chat);
-        // Bumped when history is cleared, so a late AI reply does not
-        // resurrect a cleared conversation.
-        final int[] historyGen = {0};
-
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView back = icon(R.drawable.ic_chevron_left, 84, textC());
-        back.setPadding(12, 12, 12, 12);
-        back.setOnClickListener(v -> dlg.dismiss());
-        head.addView(back);
-        TextView title = tv(t("aiask"), 20, textC(), true);
-        head.addView(title, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView keyBtn = tv("Key", 15, accentOnGlass(), true);
-        compoundIcon(keyBtn, R.drawable.ic_key, accentOnGlass());
-        keyBtn.setPadding(24, 12, 12, 12);
-        keyBtn.setOnClickListener(v -> keyDialog());
-        head.addView(keyBtn);
-        // Clear-history button to the right of the API Key button.
-        TextView clearBtn = tv(t("clearhistory"), 15, 0xFFD93025, true);
-        compoundIcon(clearBtn, R.drawable.ic_trash, 0xFFD93025);
-        clearBtn.setPadding(12, 12, 12, 12);
-        clearBtn.setOnClickListener(v -> showMessageDialog(t("clearhistory"),
-                t("clearhistoryask"), t("clearhistory"), () -> {
-                    historyGen[0]++;
-                    clearAiHistory();
-                    chat.removeAllViews();
-                    Toast.makeText(this, t("historycleared"),
-                            Toast.LENGTH_SHORT).show();
-                }, t("cancel"), null, true));
-        head.addView(clearBtn);
-        page.addView(head);
-
-        page.addView(chatScroll, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-
-        // Restore locally saved history so reopening AI Ask keeps it.
-        org.json.JSONArray history = loadAiHistory();
-        for (int i = 0; i < history.length(); i++) {
-            org.json.JSONObject entry = history.optJSONObject(i);
-            if (entry == null) continue;
-            String text = entry.optString("text", "");
-            if (text.isEmpty()) continue;
-            addBubble(chat, chatScroll, text, entry.optBoolean("mine", false));
-        }
-
-        LinearLayout inputRow = new LinearLayout(this);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        final EditText input = new EditText(this);
-        input.setHint(t("aihint"));
-        input.setTextColor(textC());
-        input.setHintTextColor(mutedC());
-        input.setBackground(glassChip( 28));
-        input.setPadding(32, 24, 32, 24);
-        inputRow.addView(input, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button send = new Button(this);
-        send.setAllCaps(false);
-        send.setText(t("send"));
-        send.setTextColor(Color.WHITE);
-        send.setBackground(bg(accent(), 40));
-        send.setPadding(48, 24, 48, 24);
-        compoundIcon(send, R.drawable.ic_send, Color.WHITE);
-        inputRow.addView(send, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 16, 0, 0, 0));
-        page.addView(inputRow);
-
-        send.setOnClickListener(v -> {
-            String q = input.getText().toString().trim();
-            if (q.isEmpty()) return;
-            input.setText("");
-            addBubble(chat, chatScroll, q, true);
-            appendAiHistory(q, true);
-            String local = localAnswer(q);
-            if (local != null) {
-                addBubble(chat, chatScroll, local, false);
-                appendAiHistory(local, false);
-                return;
-            }
-            final TextView thinking = addBubble(chat, chatScroll, t("thinking"), false);
-            final String question = q;
-            final int gen = historyGen[0];
-            new Thread(() -> {
-                String answer;
-                try {
-                    answer = askAi(question);
-                } catch (Exception e) {
-                    answer = t("aifail");
-                }
-                final String finalAnswer = answer;
-                runOnUiThread(() -> {
-                    // Save even if the page was closed meanwhile, unless
-                    // the user cleared history while waiting.
-                    if (gen == historyGen[0]) appendAiHistory(finalAnswer, false);
-                    thinking.setText(finalAnswer);
-                    chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
-                });
-            }).start();
-        });
-
-        dlg.setContentView(page);
-        applySystemInsets(page, 56, 84, 56, 40);
-        dlg.show();
-    }
-
-    private TextView addBubble(LinearLayout chat, ScrollView scroll, String text, boolean mine) {
-        TextView bubble = tv(text, 16, mine ? 0xFF333333 : textC(), false);
-        bubble.setBackground(mine ? glassBg(0xFFFFD54F, 36) : glassCard(36));
-        bubble.setPadding(36, 24, 36, 24);
-        LinearLayout.LayoutParams p = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
-        p.gravity = mine ? Gravity.END : Gravity.START;
-        p.setMargins(mine ? 120 : 0, 0, mine ? 0 : 120, 20);
-        bubble.setLayoutParams(p);
-        chat.addView(bubble);
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-        return bubble;
-    }
-
-    // ---------- AI Ask history: stored only on this phone ----------
-    private static final String AI_HISTORY_KEY = "aihistory1";
-    private static final int AI_HISTORY_MAX = 100; // messages, oldest trimmed
-
-    private org.json.JSONArray loadAiHistory() {
-        String data = prefs().getString(AI_HISTORY_KEY, "");
-        if (data == null || data.isEmpty()) return new org.json.JSONArray();
-        try {
-            return new org.json.JSONArray(data);
-        } catch (Exception e) {
-            return new org.json.JSONArray(); // corrupted data: start fresh
-        }
-    }
-
-    private void appendAiHistory(String text, boolean mine) {
-        if (text == null || text.isEmpty()) return;
-        try {
-            org.json.JSONArray history = loadAiHistory();
-            org.json.JSONObject entry = new org.json.JSONObject();
-            entry.put("mine", mine);
-            entry.put("text", text);
-            entry.put("ts", System.currentTimeMillis());
-            history.put(entry);
-            while (history.length() > AI_HISTORY_MAX) history.remove(0);
-            prefs().edit().putString(AI_HISTORY_KEY, history.toString()).apply();
-        } catch (Exception ignored) {
-            // History is best-effort; never break asking a question.
-        }
-    }
-
-    private void clearAiHistory() {
-        prefs().edit().remove(AI_HISTORY_KEY).apply();
-    }
-
-
-    // ---------- AI Ask calendar parsing ----------
-    // Only inside AI Ask: telling the AI "明天9點開會" / "下週三期末考" /
-    // "1/14選課" creates the task locally, sets its reminder and adds it
-    // to the local/system calendar. The + add button deliberately does
-    // NOT parse, so manual adding is never surprised by a guessed date.
-    // Questions ("明天有什麼安排？") are never turned into tasks.
-    private int chineseNumber(String text) {
-        if (text == null || text.isEmpty()) return -1;
-        try { return Integer.parseInt(text); } catch (NumberFormatException ignored) { }
-        String digits = "零一二三四五六七八九";
-        if ("十".equals(text)) return 10;
-        if (text.startsWith("十") && text.length() == 2) {
-            int d = digits.indexOf(text.charAt(1));
-            return d > 0 ? 10 + d : -1;
-        }
-        if (text.endsWith("十") && text.length() == 2) {
-            int d = digits.indexOf(text.charAt(0));
-            return d > 0 ? d * 10 : -1;
-        }
-        if (text.length() == 1) {
-            if (text.charAt(0) == '兩' || text.charAt(0) == '两') return 2;
-            int d = digits.indexOf(text.charAt(0));
-            return d >= 0 ? d : -1;
-        }
-        return -1;
-    }
-
-    private String tryAiCalendarCreate(String q) {
-        String s = q == null ? "" : q.trim();
-        if (s.isEmpty()) return null;
-        String low = s.toLowerCase(Locale.ROOT);
-        boolean explicit = containsAny(s, "幫我加", "帮我加", "新增", "添加", "建立",
-                "创建", "創建", "記得提醒", "记得提醒", "提醒我", "加到日曆",
-                "加到日历", "加入日曆", "加入日历", "安排一下", "幫我安排", "帮我安排")
-                || low.contains("remind me") || low.contains("add a task")
-                || low.contains("create a task") || low.startsWith("schedule ");
-        boolean question = containsAny(s, "什麼", "什么", "嗎", "吗", "天氣", "天气",
-                "有什麼", "有没有", "有沒有", "查看", "查詢", "查询", "列出",
-                "幾點", "几点", "怎麼", "怎么", "為什麼", "为什么")
-                || s.contains("?") || s.contains("？");
-        if (question && !explicit) return null;
-        if (!explicit && s.length() > 60) return null; // long chat, not a task
-
-        Calendar cal = Calendar.getInstance();
-        cal.set(Calendar.SECOND, 0);
-        cal.set(Calendar.MILLISECOND, 0);
-        String work = s;
-        boolean hasDate = false;
-        boolean specificDate = false;
-        int rollDaysIfPast = 0; // today -> tomorrow, bare weekday -> next week
-
-        Matcher m = Pattern.compile("(20\\d{2})[-/](\\d{1,2})[-/](\\d{1,2})").matcher(work);
-        if (m.find()) {
-            cal.set(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)) - 1,
-                    Integer.parseInt(m.group(3)));
-            work = work.replace(m.group(), " ");
-            hasDate = true; specificDate = true;
-        }
-        if (!hasDate) {
-            m = Pattern.compile("(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日號号]?").matcher(work);
-            if (m.find()) {
-                int month = Integer.parseInt(m.group(1));
-                int day = Integer.parseInt(m.group(2));
-                if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-                    cal.set(Calendar.MONTH, month - 1);
-                    cal.set(Calendar.DAY_OF_MONTH, day);
-                    work = work.replace(m.group(), " ");
-                    hasDate = true; specificDate = true;
-                }
-            }
-        }
-        if (!hasDate) {
-            m = Pattern.compile("(?<!\\d)(\\d{1,2})/(\\d{1,2})(?!\\d)").matcher(work);
-            if (m.find()) {
-                int month = Integer.parseInt(m.group(1));
-                int day = Integer.parseInt(m.group(2));
-                if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-                    cal.set(Calendar.MONTH, month - 1);
-                    cal.set(Calendar.DAY_OF_MONTH, day);
-                    work = work.replace(m.group(), " ");
-                    hasDate = true; specificDate = true;
-                }
-            }
-        }
-        if (!hasDate) {
-            String[][] relative = {
-                    {"大後天", "3"}, {"大后天", "3"}, {"後天", "2"}, {"后天", "2"},
-                    {"聽日", "1"}, {"听日", "1"}, {"明天", "1"}, {"明日", "1"},
-                    {"今天", "0"}, {"今日", "0"}, {"今晚", "0"}};
-            for (String[] r : relative) {
-                if (work.contains(r[0])) {
-                    cal.add(Calendar.DAY_OF_YEAR, Integer.parseInt(r[1]));
-                    work = work.replace(r[0], " ");
-                    hasDate = true;
-                    if ("0".equals(r[1])) rollDaysIfPast = 1;
-                    break;
-                }
-            }
-            if (!hasDate && low.contains("day after tomorrow")) {
-                cal.add(Calendar.DAY_OF_YEAR, 2);
-                work = work.replaceAll("(?i)day after tomorrow", " ");
-                hasDate = true;
-            } else if (!hasDate && low.contains("tomorrow")) {
-                cal.add(Calendar.DAY_OF_YEAR, 1);
-                work = work.replaceAll("(?i)tomorrow", " ");
-                hasDate = true;
-            } else if (!hasDate && (low.contains("today") || low.contains("tonight"))) {
-                work = work.replaceAll("(?i)today|tonight", " ");
-                hasDate = true;
-                rollDaysIfPast = 1;
-            }
-        }
-        if (!hasDate) {
-            m = Pattern.compile("(下下|下|本|這|这)?\\s*(?:週|周|星期|禮拜|礼拜)"
-                    + "\\s*([一二三四五六日天])").matcher(work);
-            if (m.find()) {
-                String prefix = m.group(1) == null ? "" : m.group(1);
-                String dayText = m.group(2);
-                int targetMonIdx = "日天".contains(dayText) ? 7
-                        : "一二三四五六".indexOf(dayText) + 1; // Mon=1..Sun=7
-                int todayDow = cal.get(Calendar.DAY_OF_WEEK); // Sun=1..Sat=7
-                int todayMonIdx = todayDow == Calendar.SUNDAY ? 7 : todayDow - 1;
-                int diff = targetMonIdx - todayMonIdx;
-                if ("下".equals(prefix)) diff += 7;       // 下週三 = next week's Wed
-                else if ("下下".equals(prefix)) diff += 14;
-                else if (prefix.isEmpty()) {              // bare 週三 = next Wed
-                    if (diff < 0) diff += 7;
-                    if (diff == 0) rollDaysIfPast = 7;
-                } else if (diff < 0) {
-                    diff += 7; // 本週三 already past: use next week, never past
-                }
-                cal.add(Calendar.DAY_OF_YEAR, diff);
-                work = work.replace(m.group(), " ");
-                hasDate = true;
-            }
-        }
-        if (!hasDate) return null;
-
-        // ---- time ----
-        int hour = -1;
-        int minute = 0;
-        m = Pattern.compile("(?<!\\d)(\\d{1,2})[:：](\\d{2})\\s*(am|pm)?",
-                Pattern.CASE_INSENSITIVE).matcher(work);
-        if (m.find()) {
-            hour = Integer.parseInt(m.group(1));
-            minute = Integer.parseInt(m.group(2));
-            String ap = m.group(3) == null ? "" : m.group(3).toLowerCase(Locale.ROOT);
-            if ("pm".equals(ap) && hour < 12) hour += 12;
-            if ("am".equals(ap) && hour == 12) hour = 0;
-            work = work.replace(m.group(), " ");
-        }
-        if (hour < 0) {
-            m = Pattern.compile("(上午|早上|早晨|中午|下午|晚上|今晚|夜晚)?\\s*"
-                    + "(\\d{1,2}|[一二兩两三四五六七八九十]{1,3})\\s*(?:點|点|時|时)"
-                    + "\\s*(半|\\d{1,2}\\s*分)?").matcher(work);
-            if (m.find()) {
-                int parsed = chineseNumber(m.group(2));
-                if (parsed >= 0 && parsed <= 24) {
-                    hour = parsed;
-                    String minText = m.group(3) == null ? "" : m.group(3).trim();
-                    if ("半".equals(minText)) minute = 30;
-                    else if (!minText.isEmpty()) {
-                        minute = Integer.parseInt(minText.replace("分", "").trim());
-                    }
-                    String period = m.group(1) == null ? "" : m.group(1);
-                    if (containsAny(period, "下午", "晚上", "今晚", "夜晚") && hour < 12) {
-                        hour += 12;
-                    } else if ("中午".equals(period) && hour < 12 && hour >= 1) {
-                        hour = hour == 12 ? 12 : hour + 12;
-                        if (hour == 13 && parsed == 12) hour = 12;
-                    } else if (containsAny(period, "上午", "早上", "早晨") && hour == 12) {
-                        hour = 0;
-                    }
-                    work = work.replace(m.group(), " ");
-                }
-            }
-        }
-        if (hour < 0) {
-            m = Pattern.compile("(?<!\\d)(\\d{1,2})\\s*(am|pm)\\b",
-                    Pattern.CASE_INSENSITIVE).matcher(work);
-            if (m.find()) {
-                hour = Integer.parseInt(m.group(1));
-                if ("pm".equalsIgnoreCase(m.group(2)) && hour < 12) hour += 12;
-                if ("am".equalsIgnoreCase(m.group(2)) && hour == 12) hour = 0;
-                work = work.replace(m.group(), " ");
-            }
-        }
-        if (hour < 0) { hour = 9; minute = 0; } // date only: default 09:00
-        if (hour > 23 || minute > 59) return null;
-        cal.set(Calendar.HOUR_OF_DAY, hour);
-        cal.set(Calendar.MINUTE, minute);
-        if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
-            if (specificDate) cal.add(Calendar.YEAR, 1); // 1/14 already past -> next year
-            else if (rollDaysIfPast > 0) cal.add(Calendar.DAY_OF_YEAR, rollDaysIfPast);
-        }
-        long due = cal.getTimeInMillis();
-
-        // ---- repeat / category / priority from the original sentence ----
-        int repeat = 0;
-        if (containsAny(s, "每天", "每日") || low.contains("every day")) repeat = 1;
-        else if (containsAny(s, "每週", "每周", "每星期") || low.contains("every week")) repeat = 2;
-        else if (containsAny(s, "每月") || low.contains("every month")) repeat = 3;
-        int cat = 0;
-        if (containsAny(s, "開會", "开会", "會議", "会议", "例會", "例会", "工作", "上班", "報告", "报告")) cat = 1;
-        else if (containsAny(s, "買", "买", "購物", "购物", "超市")) cat = 2;
-        else if (containsAny(s, "考試", "考试", "期末", "選課", "选课", "上課", "上课", "作業", "作业", "讀書", "读书", "學習", "学习")) cat = 3;
-        int pri = 1;
-        if (containsAny(s, "重要", "緊急", "紧急") || low.contains("urgent")) pri = 2;
-        else if (containsAny(s, "不急")) pri = 0;
-
-        // ---- title: strip command words and leftovers ----
-        String title = work;
-        String[] strip = {"幫我加", "帮我加", "幫我安排", "帮我安排", "安排一下",
-                "記得提醒我", "记得提醒我", "提醒我", "加到日曆", "加到日历",
-                "加入日曆", "加入日历", "新增任務", "新增任务", "添加任務",
-                "添加任务", "建立任務", "创建任务", "創建任務", "新增", "添加",
-                "建立", "创建", "創建", "每天", "每日", "每週", "每周",
-                "每星期", "每月", "每", "重要", "緊急", "紧急", "不急", "任務", "任务"};
-        for (String word : strip) title = title.replace(word, " ");
-        title = title.replaceAll("(?i)remind me( to)?|add a task|create a task|schedule", " ");
-        title = title.replaceAll("^[\\s，。、；：:！!？?·\\-]+", "")
-                .replaceAll("[\\s，。、；：:！!？?·\\-]+$", "")
-                .replaceAll("\\s+", " ").trim();
-        if (title.startsWith("的") || title.startsWith("在") || title.startsWith("於")
-                || title.startsWith("于")) {
-            title = title.substring(1).trim();
-        }
-        if (title.isEmpty()) return t("aicalneedtitle");
-        if (!explicit && containsAny(title, "見", "见", "謝謝", "谢谢", "你好")
-                && title.length() <= 3) {
-            return null; // 明天見 is a greeting, not a task
-        }
-
-        for (Task existing : tasks) {
-            if (!existing.done && existing.title.equals(title)
-                    && Math.abs(existing.due - due) < 60000L) {
-                return String.format(t("aicalexists"), title, fmt(due));
-            }
-        }
-        Task task = new Task(title, cat, pri, due, false, repeat);
-        tasks.add(0, task);
-        save(); // also refreshes the widget
-        scheduleReminder(task);
-        refreshList();
-        String[] calName = {""};
-        int calResult = addToCalendarSilent(task, calName);
-        if (calResult == 1) {
-            return String.format(t("aicalcreated"), title, fmt(due), calName[0]);
-        }
-        return String.format(t("aicalcreatednocal"), title, fmt(due));
-    }
-
-    /** Offline answers for task questions; returns null to ask the AI service. */
-    private String localAnswer(String q) {
-        // Date parsing first, only here in AI Ask: "今天下午3點開會"
-        // creates the task instead of listing today's tasks.
-        String created = tryAiCalendarCreate(q);
-        if (created != null) return created;
-        String low = q.toLowerCase(Locale.ROOT);
-        long todayStart = startOfToday();
-        if (containsAny(q, "今天", "今日") || low.contains("today")) {
-            return listForDay(todayStart);
-        }
-        if (containsAny(q, "逾期", "緊急", "紧急", "重要")
-                || low.contains("overdue") || low.contains("urgent")) {
-            StringBuilder sb = new StringBuilder();
-            for (Task task : tasks) {
-                if (!task.done && (task.pri == 2
-                        || (task.due > 0 && task.due < todayStart))) {
-                    sb.append("• ").append(task.title).append("\n");
-                }
-            }
-            return sb.length() == 0 ? t("empty") : sb.toString().trim();
-        }
-        if (containsAny(q, "安排", "清單", "清单", "任務", "任务")
-                || low.contains("list") || low.contains("plan")) {
-            StringBuilder sb = new StringBuilder();
-            for (Task task : tasks) {
-                if (!task.done) {
-                    sb.append("• ").append(task.title);
-                    if (task.due > 0) sb.append(" · ").append(fmt(task.due));
-                    sb.append("\n");
-                }
-            }
-            return sb.length() == 0 ? t("empty") : sb.toString().trim();
-        }
-        return null;
-    }
-
-    private String listForDay(long dayStart) {
-        StringBuilder sb = new StringBuilder();
-        for (Task task : tasks) {
-            if (!task.done && task.due >= dayStart && task.due < dayStart + 86400000L) {
-                sb.append("• ").append(task.title).append(" · ").append(fmt(task.due)).append("\n");
-            }
-        }
-        return sb.length() == 0 ? t("empty") : sb.toString().trim();
-    }
-
-    private String askAi(String question) throws Exception {
-        String provider = prefs().getString("provider", "deepseek");
-        String key = prefs().getString(provider + "key", "");
-        if (key == null || key.trim().isEmpty()) {
-            // Public API, short prompt only (long prompts / "+" spaces fail there).
-            String prompt = "Answer briefly in the user's language: " + question;
-            String body = "{\"prompt\":" + org.json.JSONObject.quote(prompt) + "}";
-            try {
-                String resp = httpPostJson("https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate", body, "");
-                return new org.json.JSONObject(resp).optString("response", resp);
-            } catch (Exception e1) {
-                String encoded = URLEncoder.encode(prompt, "UTF-8").replace("+", "%20");
-                return httpGet("https://text.pollinations.ai/" + encoded);
-            }
-        }
-        String endpoint;
-        String model;
-        if ("openai".equals(provider)) {
-            endpoint = "https://api.openai.com/v1/chat/completions";
-            model = "gpt-4o-mini";
-        } else if ("gemini".equals(provider)) {
-            endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-            model = "gemini-2.5-flash";
-        } else {
-            endpoint = "https://api.deepseek.com/chat/completions";
-            model = "deepseek-chat";
-        }
-        StringBuilder open = new StringBuilder();
-        for (Task task : tasks) {
-            if (!task.done) open.append(task.title).append("; ");
-        }
-        String system = "You are a helpful assistant inside a todo app. "
-                + "Answer briefly in the user's language. Open tasks: " + open;
-        String body = "{\"model\":\"" + model + "\",\"messages\":["
-                + "{\"role\":\"system\",\"content\":\"" + jsonEsc(system) + "\"},"
-                + "{\"role\":\"user\",\"content\":\"" + jsonEsc(question) + "\"}]}";
-        String resp = httpPostJson(endpoint, body, key.trim());
-        return extractContent(resp);
-    }
-
-    private String jsonEsc(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r");
-    }
-
-    private String extractContent(String json) {
-        String marker = "\"content\"";
-        int i = json.indexOf(marker);
-        if (i < 0) return t("aifail");
-        int colon = json.indexOf(':', i + marker.length());
-        int start = json.indexOf('"', colon);
-        if (start < 0) return t("aifail");
-        StringBuilder sb = new StringBuilder();
-        boolean escaped = false;
-        for (int j = start + 1; j < json.length(); j++) {
-            char ch = json.charAt(j);
-            if (escaped) {
-                if (ch == 'u' && j + 4 < json.length()) {
-                    try {
-                        sb.append((char) Integer.parseInt(json.substring(j + 1, j + 5), 16));
-                        j += 4;
-                    } catch (NumberFormatException e) {
-                        sb.append('u');
-                    }
-                }
-                else if (ch == 'n') sb.append('\n');
-                else if (ch == 't') sb.append('\t');
-                else sb.append(ch);
-                escaped = false;
-            } else if (ch == '\\') {
-                escaped = true;
-            } else if (ch == '"') {
-                break;
-            } else {
-                sb.append(ch);
-            }
-        }
-        return sb.length() == 0 ? t("aifail") : sb.toString();
-    }
-
-    private String httpGet(String url) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(30000);
-        return readAll(conn);
-    }
-
-    private String httpPostJson(String url, String body, String key) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(30000);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("Authorization", "Bearer " + key);
-        try (OutputStream os = conn.getOutputStream()) {
-            os.write(body.getBytes(StandardCharsets.UTF_8));
-        }
-        return readAll(conn);
     }
 
     private String readAll(HttpURLConnection conn) throws Exception {

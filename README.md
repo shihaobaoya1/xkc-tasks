@@ -4,10 +4,11 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v2.5.0（2026-12-24）**
-全 App 液態玻璃、底欄可按住拖動選分頁、深色模式一樣看得清、修復了一些已知問題。
+**最新版本：v3.0.0（2026-12-24）**
+Material 3 Expressive 全新介面、跟隨系統語言／深淺模式／配色、桌面小工具實時更新、移除 AI 功能、改用 GPL-3.0 協議。
 
-Latest: v2.5.0.
+Latest: v3.0.0 — Material 3 Expressive redesign, follow-system language/dark mode/dynamic colour, real-time widget, AI removed, GPL-3.0.
+
 
 ## 下載 / Download
 
@@ -25,15 +26,16 @@ Latest: v2.5.0.
 - 離線待辦：新增、勾選完成、刪除確認、點任務編輯
 - 任務左右滑動：右滑完成／取消完成，左滑刪除
 - 桌面小工具：顯示今日到期未完成任務，點一下打開 App
-- 備份匯出／匯入 JSON，不含 API Key 與 AI 歷史記錄
+- 備份匯出／匯入 JSON
 - 分類（個人／工作／購物／學習／其他）、優先級、到期日期與提醒通知
 - 篩選（全部／今天／已逾期／各分類／已完成）、搜尋、統計
 - 重複任務（每天／每週／每月），完成時自動產生下一件
 - 加入本機／系統日曆優先並提前 10 分鐘提醒，不再預設加入 Google 帳戶日曆
-- AI 提問聊天頁：支援 DeepSeek／OpenAI／Gemini（Key 只存手機本地）；未填 Key 時使用公共 AI API；保留歷史記錄，可清空；跟 AI 說「明天9點開會」可解析日期建立任務並加入本機日曆
-- 七大語言加國旗：简体中文🇨🇳（第一列，首次預設簡體）、繁體中文🇹🇼、粵語🇭🇰、English🇬🇧、日本語🇯🇵、한국어🇰🇷、Español🇪🇸；切換語言平滑過渡，不閃屏
-- 六種主題風格可切換：奶油黃、藍色、綠色、紫色、粉色、青色；開屏嚮導可選主題色
-- 全 App 液態玻璃效果，浮動膠囊底欄可按住拖動選分頁
+- 七大語言加國旗：跟隨系統語言（第一列、預設）、简体中文🇨🇳、繁體中文🇹🇼、粵語🇭🇰、English🇬🇧、日本語🇯🇵、한국어🇰🇷、Español🇪🇸；切換語言平滑過渡，不閃屏，小工具同步換語言
+- 八種主題風格可切換：跟隨系統配色（第一列）、奶油黃、藍色、綠色、紫色、粉色、青色、夜霧藍；開屏嚮導可選主題色
+- 深淺模式：跟隨系統（第一列、預設）／淺色／深色，未經用戶允許不擅自切換
+- Material 3 Expressive 介面＋細膩液態玻璃質感，浮動膠囊底欄可按住拖動選分頁
+- 桌面小工具實時更新：切主題、深淺、語言或改任務，立刻同步
 - 設定裡可添加桌面小組件
 - morphicons 線條圖標：所有選項都有圖標，中等大小，底部菜單切換帶彈簧變形動畫
 - 分類／優先級／重複選擇改圓角主題彈窗，每行帶圖標，選中打勾
@@ -46,23 +48,22 @@ Latest: v2.5.0.
 - X：https://x.com/shihaobaoya
 - Discord 服務器：https://discord.gg/HXvrd55UXW
 - Telegram 交流群：https://t.me/kechen_chat_home
+- Mastodon：https://mastodon.social/@xkchen
+- Delta Chat：見 App 內「關於 Tasks → 聯繫作者」
 - BUG 提交：[GitHub Issues](https://github.com/shihaobaoya1/xkc-tasks/issues)
 
 ## 隱私 / Privacy
 
-任務資料與 API Key 全部只存在手機本地，不上傳任何伺服器，沒有帳號、廣告與追蹤。
-使用 AI 提問時，問題會傳送到你所選的 AI 服務（或公共 AI API）。
+任務資料全部只存在手機本地，不上傳任何伺服器，沒有帳號、廣告與追蹤。
 
-All tasks and API keys stay on your phone. No account, no ads, no tracking.
-AI questions are sent to the AI service you selected (or a public AI API).
+All tasks stay on your phone. No account, no ads, no tracking.
 
 ## 從原始碼打包 / Build from source
 
-需要 JDK 17、Android SDK（platform 35、build-tools 35.0.0）、Gradle 8.9。
+需要 JDK 17、Android SDK（platform android-37.0、build-tools 36.0.0），使用專案自帶的 Gradle Wrapper 9.3.1。
 
 ```bash
-cd xkc-app
-gradle assembleRelease
+./gradlew assembleRelease
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
@@ -74,4 +75,4 @@ GNU General Public License v3.0，見 [LICENSE](LICENSE)。再發布請保留原
 
 ## 版本 / Version
 
-v2.5.0（2026-12-24）
+v3.0.0（2026-12-24）

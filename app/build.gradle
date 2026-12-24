@@ -22,14 +22,14 @@ def hasReleaseKey = keystorePropsFile.exists() || debugKeystore.exists()
 
 android {
     namespace 'online.xkcblog.app'
-    compileSdk 35
+    compileSdk 37
 
     defaultConfig {
         applicationId 'online.xkcblog.app'
         minSdk 24
-        targetSdk 35
-        versionCode 11
-        versionName '2.5.0'
+        targetSdk 37
+        versionCode 12
+        versionName '3.0.0'
     }
 
     signingConfigs {

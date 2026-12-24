@@ -1,0 +1,6 @@
+v3.0.0
+• Material 3 Expressive throughout: dynamic colour, larger expressive shapes, emphasized type and spring motion
+• Granular liquid glass over every glass surface
+• Language follows your system by default
+• AI Ask removed; data still stays on your phone
+• Android 17 support; larger Settings icons

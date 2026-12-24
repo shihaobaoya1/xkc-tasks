@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.widget.RemoteViews;
 
 import java.text.SimpleDateFormat;
@@ -37,7 +38,7 @@ public class TodayTasksWidget extends AppWidgetProvider {
             "…還有 %d 件", "…还有 %d 件", "…仲有 %d 件", "…and %d more",
             "…他 %d 件", "…%d개 더", "…y %d más"};
     private static final int[] ACCENTS =
-            {0xFFB7791F, 0xFF1A73E8, 0xFF188038, 0xFF7B1FA2, 0xFFC2185B, 0xFF00838F};
+            {0xFFB7791F, 0xFF1A73E8, 0xFF188038, 0xFF7B1FA2, 0xFFC2185B, 0xFF00838F, 0xFF1A73E8, 0xFF4A5FA5};
     private static final int MAX_SHOWN = 6;
 
     private static class Row {
@@ -49,6 +50,16 @@ public class TodayTasksWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         for (int id : ids) updateOne(context, manager, id);
+    }
+
+    /** System dark/light flipped: repaint at once instead of waiting
+     *  for the periodic update or an app restart. */
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        if (Intent.ACTION_CONFIGURATION_CHANGED.equals(intent.getAction())) {
+            updateAll(context);
+        }
     }
 
     /** Refresh every placed widget; safe to call when none are placed. */
@@ -66,20 +77,44 @@ public class TodayTasksWidget extends AppWidgetProvider {
     private static void updateOne(Context context, AppWidgetManager manager, int id) {
         SharedPreferences prefs = context.getSharedPreferences("tasks",
                 Context.MODE_PRIVATE);
-        boolean dark = prefs.getBoolean("dark", false);
+        // Follow-system dark/light resolves against the phone's
+        // current night mode, same as the app.
+        int darkMode = prefs.contains("darkMode")
+                ? prefs.getInt("darkMode", 0)
+                : (prefs.contains("dark")
+                        ? (prefs.getBoolean("dark", false) ? 2 : 1) : 0);
+        boolean systemDark = (context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        boolean dark = darkMode == 0 ? systemDark : darkMode == 2;
         int lang = prefs.getInt("langIdx", 1);
         if (lang < 0 || lang >= TITLE.length) lang = 1;
         int theme = prefs.getInt("themeIdx", 1);
-        if (theme < 0 || theme >= ACCENTS.length) theme = 1;
+        if (theme < 0 || theme > 7) theme = 1;
 
         ArrayList<Row> today = loadToday(prefs);
         RemoteViews views = new RemoteViews(context.getPackageName(),
                 R.layout.widget_today_tasks);
+        // Background follows the theme style too, so switching
+        // style visibly recolours the whole widget at once.
+        int bgRes = context.getResources().getIdentifier(
+                "widget_bg_" + theme + (dark ? "_dark" : "_light"),
+                "drawable", context.getPackageName());
         views.setInt(R.id.widget_root, "setBackgroundResource",
-                dark ? R.drawable.widget_bg_dark : R.drawable.widget_bg_light);
+                bgRes != 0 ? bgRes
+                        : (dark ? R.drawable.widget_bg_dark
+                                : R.drawable.widget_bg_light));
         views.setTextViewText(R.id.widget_title, "✓ " + TITLE[lang]
                 + (today.isEmpty() ? "" : "  (" + today.size() + ")"));
-        views.setTextColor(R.id.widget_title, ACCENTS[theme]);
+        // Theme 6 follows the system (Material You) palette, same as
+        // the app; older Android falls back to the blue accent.
+        int titleColor = (theme == 6
+                && android.os.Build.VERSION.SDK_INT >= 31)
+                ? context.getColor(dark
+                        ? android.R.color.system_accent1_200
+                        : android.R.color.system_accent1_600)
+                : ACCENTS[Math.min(theme, ACCENTS.length - 1)];
+        views.setTextColor(R.id.widget_title, titleColor);
         views.setTextViewText(R.id.widget_body, bodyText(today, lang));
         views.setTextColor(R.id.widget_body, dark ? 0xFFE8EAED : 0xFF202124);
 
