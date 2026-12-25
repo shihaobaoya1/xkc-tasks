@@ -4,10 +4,14 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v3.0.0（2026-12-24）**
-Material 3 Expressive 全新介面、跟隨系統語言／深淺模式／配色、桌面小工具實時更新、移除 AI 功能、改用 GPL-3.0 協議。
+**最新版本：v3.0.1（2026-12-25）**
+- 修復了一些已知問題
+- 修復了一些通知問題
+- 新增同步鬧鐘與日曆
+- 新增地點
+- 分類支持自定義
 
-Latest: v3.0.0 — Material 3 Expressive redesign, follow-system language/dark mode/dynamic colour, real-time widget, AI removed, GPL-3.0.
+Latest: v3.0.1 — Fixed some known issues; fixed notification issues; added per-task sync alarm and calendar; added location; custom categories supported.
 
 
 ## 下載 / Download
@@ -27,7 +31,8 @@ Latest: v3.0.0 — Material 3 Expressive redesign, follow-system language/dark m
 - 任務左右滑動：右滑完成／取消完成，左滑刪除
 - 桌面小工具：顯示今日到期未完成任務，點一下打開 App
 - 備份匯出／匯入 JSON
-- 分類（個人／工作／購物／學習／其他）、優先級、到期日期與提醒通知
+- 分類（個人／工作／購物／學習／其他／自定義）、優先級、地點、到期日期與提醒通知
+- 每件任務可逐件開啟同步日曆／同步鬧鐘，未完成任務通知 24 小時常駐通知欄
 - 篩選（全部／今天／已逾期／各分類／已完成）、搜尋、統計
 - 重複任務（每天／每週／每月），完成時自動產生下一件
 - 加入本機／系統日曆優先並提前 10 分鐘提醒，不再預設加入 Google 帳戶日曆
@@ -75,4 +80,4 @@ GNU General Public License v3.0，見 [LICENSE](LICENSE)。再發布請保留原
 
 ## 版本 / Version
 
-v3.0.0（2026-12-24）
+v3.0.1（2026-12-25）
