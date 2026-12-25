@@ -1,17 +1,1 @@
-# Build output
-app/build/
-build/
-.gradle/
-local.properties
-
-# Signing keys and passwords: NEVER commit these.
-keystore.properties
-*.jks
-*.keystore
-*.p12
-keystore.p12.bak
-
-# Built packages
-*.apk
-*.aab
 .env

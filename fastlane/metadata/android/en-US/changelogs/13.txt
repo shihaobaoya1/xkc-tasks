@@ -1,0 +1,6 @@
+v3.0.1
+• Fixed some known issues
+• Fixed some notification issues
+• Added alarm and calendar sync
+• Added location
+• Custom categories supported

@@ -1,7 +1,8 @@
 package online.xkcblog.app;
 
 import android.app.Activity;
-import android.app.AlarmManager;
+import android.content.ActivityNotFoundException;
+import android.provider.AlarmClock;
 import android.app.Dialog;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -72,6 +73,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -92,11 +94,19 @@ public class MainActivity extends Activity {
     // ---------- model ----------
     static class Task {
         String title;
-        int cat;      // 0 personal 1 work 2 shopping 3 study 4 other
+        int cat;      // 0 personal 1 work 2 shopping 3 study 4 other 5 custom
+        String customCat = ""; // user-typed category name when cat == 5
         int pri;      // 0 low 1 medium 2 high
         long due;     // millis, 0 = none
         boolean done;
         int repeat;   // 0 none 1 daily 2 weekly 3 monthly
+        long id;      // stable identity for alarm PendingIntent (v3.0.1)
+        String location = ""; // optional place, shown + sent to calendar
+        long calEventId;      // synced system-calendar event, 0 = none
+        boolean syncCal = true;   // per-task: sync to system calendar
+        boolean syncAlarm = true; // per-task: phone alarm notification + system clock alarm
+        long clockAlarmDue;   // due millis last written to system Clock app, 0 = never
+        boolean spawnedNext;  // repeating: next occurrence already created (no re-spawn)
         Task(String title, int cat, int pri, long due, boolean done, int repeat) {
             this.title = title; this.cat = cat; this.pri = pri; this.due = due;
             this.done = done; this.repeat = repeat;
@@ -114,11 +124,18 @@ public class MainActivity extends Activity {
     private int lang = 3; // 0 zh-TW 1 zh-CN 2 yue-HK 3 en 4 ja 5 ko 6 es
     private boolean langFollowSystem = true; // default, listed first
     private int themeIdx = 6; // theme style, see THEME_ACCENTS; 6 = dynamic colour (new installs)
-    private String filter = "all"; // all today overdue done cat0..cat4
+    private String filter = "all";
+    private boolean selectMode = false; // multi-select (long-press a task)
+    private final HashSet<Task> selectedTasks = new HashSet<>(); // all today overdue done cat0..cat4 custom:<name>
     private String query = "";
     private long pickedDue = 0;
     private LinearLayout listBox;
     private TextView statsLine;
+    // Live status labels (notification / background), refreshed on
+    // resume so returning from system settings never shows stale text.
+    private TextView notifHelpStatusView;
+    private TextView notifOpenStatusView;
+    private TextView bgOpenStatusView;
     private FrameLayout rootFrame;
     private boolean animateSettingsEntry = false; // fade Settings in only on tab switch
     private boolean animateHomeEntry = true; // stagger home sections on entry
@@ -169,6 +186,9 @@ public class MainActivity extends Activity {
         put("cat2", "購物", "购物", "Shopping", "買い物", "쇼핑", "Compras");
         put("cat3", "學習", "学习", "Study", "勉強", "학습", "Estudio");
         put("cat4", "其他", "其他", "Other", "その他", "기타", "Otro");
+        put("customcat", "自定義", "自定义", "Custom", "カスタム", "사용자 지정", "Personalizada");
+        put("customcathint", "輸入分類名稱", "输入分类名称", "Type a category name",
+                "カテゴリ名を入力", "분류 이름 입력", "Escribe un nombre de categoría");
         put("pri0", "低", "低", "Low", "低", "낮음", "Baja");
         put("pri1", "中", "中", "Medium", "中", "보통", "Media");
         put("pri2", "高", "高", "High", "高", "높음", "Alta");
@@ -201,6 +221,127 @@ public class MainActivity extends Activity {
                 "No hay calendario editable. Revisa el permiso.");
         put("calfail", "加入日曆失敗", "加入日历失败", "Failed to add to calendar",
                 "カレンダー追加に失敗", "캘린더 추가 실패", "Error al añadir al calendario");
+        put("location", "地點", "地点", "Location", "場所", "장소", "Lugar");
+        put("locationhint", "地點（可不填）", "地点（可不填）", "Location (optional)",
+                "場所（任意）", "장소 (선택)", "Lugar (opcional)");
+        put("synccal", "同步日曆提醒", "同步日历提醒", "Sync calendar reminder",
+                "カレンダー通知を同期", "캘린더 알림 동기화", "Sincronizar aviso de calendario");
+        put("syncalarm", "同步鬧鐘提醒", "同步闹钟提醒", "Sync alarm reminder",
+                "アラーム通知を同期", "알람 알림 동기화", "Sincronizar aviso de alarma");
+        put("synccalshort", "同步日曆", "同步日历", "Sync calendar",
+                "カレンダー同期", "캘린더 동기화", "Sinc. calendario");
+        put("syncalarmshort", "同步鬧鐘", "同步闹钟", "Sync alarm",
+                "アラーム同期", "알람 동기화", "Sinc. alarma");
+        put("pickdatefirst", "請先選擇日期，再開啟同步日曆和同步鬧鐘",
+                "请先选择日期，再开启同步日历和同步闹钟",
+                "Pick a date first, then turn on Sync calendar and Sync alarm",
+                "先に日付を選んでから、カレンダー同期とアラーム同期をオンにしてください",
+                "날짜를 먼저 선택한 뒤 캘린더 동기화와 알람 동기화를 켜세요",
+                "Elige primero una fecha y luego activa Sinc. calendario y Sinc. alarma");
+        put("cleardate", "清除日期", "清除日期", "Clear date",
+                "日付を消去", "날짜 지우기", "Borrar fecha");
+        put("notifdenied", "通知權限未開啟，鬧鐘提醒不會彈出，可在系統設定開啟",
+                "通知权限未开启，闹钟提醒不会弹出，可在系统设置开启",
+                "Notifications are off, so alarm reminders will not pop up. Enable them in system settings.",
+                "通知がオフのためアラーム通知は表示されません。システム設定で有効にしてください",
+                "알림이 꺼져 있어 알람 알림이 뜨지 않습니다. 시스템 설정에서 켜세요",
+                "Las notificaciones están desactivadas; actívalas en los ajustes del sistema.");
+        put("clockfail", "找不到鬧鐘 App，無法同步系統鬧鐘，通知提醒照常",
+                "找不到闹钟 App，无法同步系统闹钟，通知提醒照常",
+                "No clock app found, so the system alarm was not set. The notification reminder still works.",
+                "時計アプリが見つからずシステムアラームを設定できませんでした。通知は通常どおり届きます",
+                "시계 앱을 찾을 수 없어 시스템 알람을 설정하지 못했습니다. 알림은 그대로 동작합니다",
+                "No se encontró la app de reloj; no se creó la alarma del sistema. El aviso sigue funcionando.");
+        put("notifhelp", "通知不顯示？", "通知不显示？", "Notification not showing?",
+                "通知が表示されない？", "알림이 안 보이나요?", "¿No se ve el aviso?");
+        put("notifopen", "開啟通知", "开启通知", "Turn on notifications",
+                "通知を有効にする", "알림 켜기", "Activar notificaciones");
+        put("bgopen", "開啟後台運行", "开启后台运行", "Allow background running",
+                "バックグラウンド実行を許可", "백그라운드 실행 허용", "Permitir segundo plano");
+        put("stateon", "已開啟", "已开启", "On", "オン", "켜짐", "Activado");
+        put("stateoff", "未開啟", "未开启", "Off", "オフ", "꺼짐", "Desactivado");
+        put("notifgoto", "去開啟", "去开启", "Open settings",
+                "設定を開く", "설정 열기", "Abrir ajustes");
+        put("settingfail", "打不開系統設定，請到手機設定裡手動開啟",
+                "打不开系统设置，请到手机设置里手动开启",
+                "Could not open system settings. Please enable it manually in your phone settings.",
+                "システム設定を開けませんでした。端末の設定で手動で有効にしてください",
+                "시스템 설정을 열 수 없습니다. 휴대폰 설정에서 직접 켜세요",
+                "No se pudieron abrir los ajustes del sistema. Actívalo manualmente.");
+
+        put("selectall", "全選", "全选", "Select all", "すべて選択", "전체 선택", "Seleccionar todo");
+        put("selectedcount", "已選 %d 件", "已选 %d 件", "%d selected", "%d 件選択中", "%d개 선택됨", "%d seleccionadas");
+        put("batchcomplete", "完成所選", "完成所选", "Complete selected", "選択を完了", "선택 완료", "Completar");
+        put("batchuncomplete", "取消完成", "取消完成", "Uncomplete", "完了を取り消す", "완료 취소", "Descompletar");
+        put("batchdeleteask", "確定刪除所選的 %d 件任務？", "确定删除所选的 %d 件任务？",
+                "Delete the %d selected tasks?", "選択した %d 件を削除しますか？",
+                "선택한 %d개를 삭제할까요?", "¿Eliminar las %d tareas seleccionadas?");
+        put("batchcategory", "修改分類", "修改分类", "Change category", "カテゴリ変更", "분류 변경", "Cambiar categoría");
+        put("back", "返回", "返回", "Back", "戻る", "뒤로", "Volver");
+        put("notifpageintro",
+                "通知不出現，通常是系統把通知或後台運行擋住了。先用上面兩個按鈕直達系統設定開啟，再照下面你手機系統的教程檢查一遍。選單名稱可能因版本不同略有差異。",
+                "通知不出现，通常是系统把通知或后台运行挡住了。先用上面两个按钮直达系统设置开启，再照下面你手机系统的教程检查一遍。菜单名称可能因版本不同略有差异。",
+                "Missing notifications are usually blocked by the system. Use the two buttons above to open the system pages first, then follow the guide for your phone below. Menu names may vary by version.",
+                "通知が出ないのは、たいていシステムが通知やバックグラウンド実行を止めているためです。まず上のボタンで設定を開き、下のお使いの機種の手順を確認してください。メニュー名はバージョンで異なる場合があります。",
+                "알림이 안 보이는 것은 보통 시스템이 알림이나 백그라운드 실행을 막아서입니다. 먼저 위 버튼으로 시스템 설정을 열고, 아래 휴대폰 기종별 안내를 확인하세요. 메뉴 이름은 버전에 따라 다를 수 있습니다.",
+                "Si no se ven los avisos, el sistema suele bloquearlos. Usa primero los dos botones de arriba y luego sigue la guía de tu teléfono. Los nombres de menú pueden variar según la versión.");
+        put("tutxiaomi", "小米 HyperOS / MIUI", "小米 HyperOS / MIUI", "Xiaomi HyperOS / MIUI", "Xiaomi HyperOS / MIUI", "Xiaomi HyperOS / MIUI", "Xiaomi HyperOS / MIUI");
+        put("tutxiaomibody",
+                "1. 設定 → 應用設定 → 應用管理 → Tasks → 通知管理：開啟允許通知和鎖屏通知。\n2. 同一頁開啟自啟動。\n3. 省電策略選「無限制」。",
+                "1. 设置 → 应用设置 → 应用管理 → Tasks → 通知管理：开启允许通知和锁屏通知。\n2. 同一页开启自启动。\n3. 省电策略选「无限制」。",
+                "1. Settings → Apps → Manage apps → Tasks → Notifications: allow notifications and lock-screen notifications.\n2. On the same page, turn on Autostart.\n3. Set Battery saver to No restrictions.",
+                "1. 設定 → アプリ → アプリを管理 → Tasks → 通知：通知とロック画面通知を許可。\n2. 同じ画面で自動起動をオン。\n3. バッテリーセーバーを「制限なし」に。",
+                "1. 설정 → 앱 → 앱 관리 → Tasks → 알림: 알림과 잠금 화면 알림 허용.\n2. 같은 화면에서 자동 시작 켜기.\n3. 배터리 절약을 제한 없음으로 설정.",
+                "1. Ajustes → Aplicaciones → Administrar aplicaciones → Tasks → Notificaciones: permite avisos y en pantalla de bloqueo.\n2. En la misma pantalla activa Inicio automático.\n3. Ahorro de batería: Sin restricciones.");
+        put("tutvivo", "vivo / iQOO OriginOS", "vivo / iQOO OriginOS", "vivo / iQOO OriginOS", "vivo / iQOO OriginOS", "vivo / iQOO OriginOS", "vivo / iQOO OriginOS");
+        put("tutvivobody",
+                "1. 設定 → 通知與狀態欄 → 應用通知管理 → Tasks：開啟允許通知、浮動通知和鎖定螢幕通知。\n2. 設定 → 電池 → 背景耗電管理 → Tasks：選允許背景高耗電。\n3. 應用管理裡把 Tasks 的自啟動打開。",
+                "1. 设置 → 通知与状态栏 → 应用通知管理 → Tasks：开启允许通知、浮动通知和锁定屏幕通知。\n2. 设置 → 电池 → 后台耗电管理 → Tasks：选允许后台高耗电。\n3. 应用管理里把 Tasks 的自启动打开。",
+                "1. Settings → Notifications → App notifications → Tasks: allow notifications, floating and lock-screen notifications.\n2. Settings → Battery → Background power → Tasks: allow high background power use.\n3. Turn on Autostart for Tasks in app management.",
+                "1. 設定 → 通知 → アプリの通知 → Tasks：通知、フローティング、ロック画面通知を許可。\n2. 設定 → バッテリー → バックグラウンド電力 → Tasks：高電力使用を許可。\n3. アプリ管理で Tasks の自動起動をオン。",
+                "1. 설정 → 알림 → 앱 알림 → Tasks: 알림, 플로팅, 잠금 화면 알림 허용.\n2. 설정 → 배터리 → 백그라운드 전력 → Tasks: 높은 백그라운드 사용 허용.\n3. 앱 관리에서 Tasks 자동 시작 켜기.",
+                "1. Ajustes → Notificaciones → Notificaciones de aplicaciones → Tasks: permite avisos, flotantes y en pantalla de bloqueo.\n2. Ajustes → Batería → Energía en segundo plano → Tasks: permite uso alto.\n3. Activa Inicio automático para Tasks.");
+        put("tutoppo", "OPPO / OnePlus ColorOS", "OPPO / OnePlus ColorOS", "OPPO / OnePlus ColorOS", "OPPO / OnePlus ColorOS", "OPPO / OnePlus ColorOS", "OPPO / OnePlus ColorOS");
+        put("tutoppobody",
+                "1. 設定 → 通知與狀態欄 → Tasks：開啟允許通知和鎖屏顯示。\n2. 設定 → 應用管理 → Tasks → 耗電管理：開啟允許背景活動和自啟動。",
+                "1. 设置 → 通知与状态栏 → Tasks：开启允许通知和锁屏显示。\n2. 设置 → 应用管理 → Tasks → 耗电管理：开启允许后台活动和自启动。",
+                "1. Settings → Notifications → Tasks: allow notifications and lock-screen display.\n2. Settings → App management → Tasks → Power usage: allow background activity and autostart.",
+                "1. 設定 → 通知 → Tasks：通知とロック画面表示を許可。\n2. 設定 → アプリ管理 → Tasks → 電力使用：バックグラウンド活動と自動起動を許可。",
+                "1. 설정 → 알림 → Tasks: 알림과 잠금 화면 표시 허용.\n2. 설정 → 앱 관리 → Tasks → 전력 사용: 백그라운드 활동과 자동 시작 허용.",
+                "1. Ajustes → Notificaciones → Tasks: permite avisos y pantalla de bloqueo.\n2. Ajustes → Gestión de aplicaciones → Tasks → Uso de energía: permite actividad en segundo plano e inicio automático.");
+        put("tutsamsung", "三星 One UI", "三星 One UI", "Samsung One UI", "Samsung One UI", "Samsung One UI", "Samsung One UI");
+        put("tutsamsungbody",
+                "1. 設定 → 應用程式 → Tasks → 通知：開啟允許通知。\n2. 同一頁電池選「不受限制」。\n3. 設定 → 通知 → 鎖定螢幕：開啟顯示通知，選顯示內容。選單名稱不同時，在設定搜尋「鎖定螢幕」。\n4. Now Bar（One UI 7 以上才有）沒出現 Tasks 時（進階）：先在設定搜尋「版本號碼」連點七次開啟開發人員選項，再搜尋「開放所有應用程式即時通知」並開啟，回到 Tasks 新增或編輯一件任務觸發通知。不想開開發人員選項可以跳過，通知欄常駐不受影響。",
+                "1. 设置 → 应用程序 → Tasks → 通知：开启允许通知。\n2. 同一页电池选「不受限制」。\n3. 设置 → 通知 → 锁定屏幕：开启显示通知，选显示内容。菜单名称不同时，在设置搜索「锁定屏幕」。\n4. Now Bar（One UI 7 以上才有）没出现 Tasks 时（进阶）：先在设置搜索「版本号」连点七次开启开发者选项，再搜索「开放所有应用程序即时通知」并开启，回到 Tasks 新增或编辑一件任务触发通知。不想开开发者选项可以跳过，通知栏常驻不受影响。",
+                "1. Settings → Apps → Tasks → Notifications: allow notifications.\n2. On the same page set Battery to Unrestricted.\n3. Settings → Notifications → Lock screen: turn on Show notifications and show content. If the menu name differs, search Settings for Lock screen.\n4. If Tasks does not appear in Now Bar (One UI 7 or later only, advanced): search Settings for Build number and tap it seven times to enable Developer options, then search for the option to allow live notifications for all apps and turn it on, then add or edit a task in Tasks to trigger a notification. Skip this if you do not want Developer options; the notification shade still works.",
+                "1. 設定 → アプリ → Tasks → 通知：通知を許可。\n2. 同じ画面でバッテリーを「制限なし」に。\n3. 設定 → 通知 → ロック画面：通知を表示をオンにして内容を表示。メニュー名が違う場合は設定で「ロック画面」を検索。\n4. Now Bar（One UI 7以降のみ）に Tasks が出ない場合（上級）：設定で「ビルド番号」を検索して7回タップし開発者向けオプションを有効化、次にすべてのアプリのライブ通知を許可する項目を検索してオンにし、Tasks でタスクを追加・編集して通知を出してください。開発者向けオプションを使いたくない場合は飛ばして構いません。通知シェードの常駐には影響しません。",
+                "1. 설정 → 애플리케이션 → Tasks → 알림: 알림 허용.\n2. 같은 화면에서 배터리를 제한 없음으로 설정.\n3. 설정 → 알림 → 잠금 화면: 알림 표시를 켜고 내용 표시. 메뉴 이름이 다르면 설정에서 잠금 화면 검색.\n4. Now Bar(One UI 7 이상에서만 제공)에 Tasks가 안 나올 때(고급): 설정에서 빌드 번호를 검색해 일곱 번 눌러 개발자 옵션을 켜고, 모든 앱의 실시간 알림 허용 항목을 검색해 켠 뒤, Tasks에서 작업을 추가·편집해 알림을 띄우세요. 개발자 옵션을 쓰기 싫으면 건너뛰어도 됩니다. 알림창 상주에는 영향 없습니다.",
+                "1. Ajustes → Aplicaciones → Tasks → Notificaciones: permite avisos.\n2. En la misma pantalla, Batería: Sin restricciones.\n3. Ajustes → Notificaciones → Pantalla de bloqueo: activa Mostrar notificaciones y mostrar contenido. Si el menú se llama distinto, busca Pantalla de bloqueo en Ajustes.\n4. Si Tasks no aparece en Now Bar (solo One UI 7 o posterior, avanzado): busca Número de compilación en Ajustes y tócalo siete veces para activar Opciones de desarrollador, luego busca la opción para permitir notificaciones en vivo de todas las apps y actívala, y añade o edita una tarea en Tasks para generar un aviso. Sáltalo si no quieres Opciones de desarrollador; la bandeja de notificaciones sigue funcionando.");
+        put("tuthuawei", "華為 EMUI / HarmonyOS", "华为 EMUI / HarmonyOS", "Huawei EMUI / HarmonyOS", "Huawei EMUI / HarmonyOS", "Huawei EMUI / HarmonyOS", "Huawei EMUI / HarmonyOS");
+        put("tuthuaweibody",
+                "1. 設定 → 應用程式 → Tasks → 通知：開啟允許通知和鎖屏通知。\n2. 設定 → 電池 → 啟動管理 → Tasks：改手動管理，自啟動、關聯啟動、背景活動全部開啟。",
+                "1. 设置 → 应用程序 → Tasks → 通知：开启允许通知和锁屏通知。\n2. 设置 → 电池 → 启动管理 → Tasks：改手动管理，自启动、关联启动、后台活动全部开启。",
+                "1. Settings → Apps → Tasks → Notifications: allow notifications and lock-screen notifications.\n2. Settings → Battery → App launch → Tasks: manage manually and turn on auto-launch, secondary launch and run in background.",
+                "1. 設定 → アプリ → Tasks → 通知：通知とロック画面通知を許可。\n2. 設定 → バッテリー → アプリ起動 → Tasks：手動管理にして自動起動、二次起動、バックグラウンド実行をすべてオン。",
+                "1. 설정 → 앱 → Tasks → 알림: 알림과 잠금 화면 알림 허용.\n2. 설정 → 배터리 → 앱 실행 → Tasks: 수동 관리로 바꾸고 자동 실행, 보조 실행, 백그라운드 실행 모두 켜기.",
+                "1. Ajustes → Aplicaciones → Tasks → Notificaciones: permite avisos y en pantalla de bloqueo.\n2. Ajustes → Batería → Inicio de aplicaciones → Tasks: gestión manual y activa inicio automático, secundario y en segundo plano.");
+        put("tutpixel", "原生 Android / Pixel", "原生 Android / Pixel", "Stock Android / Pixel", "素の Android / Pixel", "순정 Android / Pixel", "Android puro / Pixel");
+        put("tutpixelbody",
+                "1. 設定 → 應用程式 → Tasks → 通知：開啟所有通知。\n2. 同一頁電池選「不受限制」。\n3. 設定 → 通知 → 鎖定螢幕上的通知：選顯示所有內容。",
+                "1. 设置 → 应用程序 → Tasks → 通知：开启所有通知。\n2. 同一页电池选「不受限制」。\n3. 设置 → 通知 → 锁定屏幕上的通知：选显示所有内容。",
+                "1. Settings → Apps → Tasks → Notifications: turn on all notifications.\n2. On the same page set Battery to Unrestricted.\n3. Settings → Notifications → Notifications on lock screen: show all content.",
+                "1. 設定 → アプリ → Tasks → 通知：すべての通知をオン。\n2. 同じ画面でバッテリーを「制限なし」に。\n3. 設定 → 通知 → ロック画面の通知：すべての内容を表示。",
+                "1. 설정 → 앱 → Tasks → 알림: 모든 알림 켜기.\n2. 같은 화면에서 배터리를 제한 없음으로 설정.\n3. 설정 → 알림 → 잠금 화면 알림: 모든 콘텐츠 표시.",
+                "1. Ajustes → Aplicaciones → Tasks → Notificaciones: activa todos los avisos.\n2. En la misma pantalla, Batería: Sin restricciones.\n3. Ajustes → Notificaciones → En pantalla de bloqueo: mostrar todo el contenido.");
+        put("pasttimetitle", "時間已經過去了", "时间已经过去了", "That time has passed",
+                "その時刻は過ぎています", "이미 지난 시간입니다", "Esa hora ya pasó");
+        put("pasttimebody",
+                "你選的時間已經過去了，同步日曆／同步鬧鐘沒辦法提醒過去的時間。請改成未來的時間，或者先在這一頁把「同步日曆」和「同步鬧鐘」關掉，再重新儲存這件任務。",
+                "你选的时间已经过去了，同步日历／同步闹钟没办法提醒过去的时间。请改成未来的时间，或者先在这一页把「同步日历」和「同步闹钟」关掉，再重新保存这件任务。",
+                "The time you picked is in the past, so Sync calendar / Sync alarm cannot remind you. Pick a future time, or turn off Sync calendar and Sync alarm on this page first, then save the task again.",
+                "選んだ時刻は過ぎているため、カレンダー同期／アラーム同期では通知できません。未来の時刻に変えるか、この画面でカレンダー同期とアラーム同期をオフにしてから保存し直してください。",
+                "선택한 시간이 이미 지나 캘린더 동기화/알람 동기화로 알릴 수 없습니다. 미래 시간으로 바꾸거나, 이 화면에서 캘린더 동기화와 알람 동기화를 끈 뒤 다시 저장하세요.",
+                "La hora elegida ya pasó, así que Sinc. calendario / Sinc. alarma no pueden avisarte. Elige una hora futura o desactiva Sinc. calendario y Sinc. alarma en esta pantalla y guarda la tarea de nuevo.");
         put("stats", "統計", "统计", "Statistics", "統計", "통계", "Estadísticas");
         put("langopt", "語言 Language", "语言 Language",
                 "Language", "言語 Language", "언어 Language", "Idioma Language");
@@ -239,7 +380,7 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v3.0.0", "版本 v3.0.0", "Version v3.0.0", "バージョン v3.0.0", "버전 v3.0.0", "Versión v3.0.0");
+        put("version", "版本 v3.0.1", "版本 v3.0.1", "Version v3.0.1", "バージョン v3.0.1", "버전 v3.0.1", "Versión v3.0.1");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
@@ -257,9 +398,9 @@ public class MainActivity extends Activity {
                 "\"시작하기\"를 누르면 이용 약관과 개인정보 처리방침에 동의한 것으로 봅니다.",
                 "Al tocar «Empezar» aceptas los Términos de uso y la Política de privacidad.");
         put("privacybody",
-                "隱私權政策\n\n最後更新：2026 年 12 月 24 日\n\n1. 資料儲存\nTasks 是離線優先的待辦 App。你建立的任務、分類、日期與設定，全部只儲存在你的手機本地（SharedPreferences），不會上傳到作者或任何伺服器。\n\n2. 不收集個人資料\n本 App 不要求註冊帳號，不收集姓名、電話、電子郵件、位置或裝置識別碼，也沒有廣告與第三方追蹤分析。\n\n3. 網路\n本 App 只有在你主動點「檢查更新」時才會連線到 GitHub 查看新版本；除此之外不傳送任何任務資料。\n\n4. 日曆與通知權限\n日曆權限只用於在你點選時把任務加入你的系統日曆並設定提醒；通知權限只用於任務到期提醒。權限不會用於其他用途，你可隨時在系統設定中撤銷。\n\n5. 開源\nTasks 為開源軟體，你可以檢視原始碼，確認上述資料處理方式。\n\n6. 政策變更\n本政策如有更新，會隨 App 新版本公布，並更新上方日期。\n\n如有疑問，請聯絡作者 XIAO KE CHEN。",
+                "隱私權政策\n\n最後更新：2026 年 12 月 24 日\n\n1. 資料儲存\nTasks 是離線優先的待辦 App。你建立的任務、分類、日期與設定，全部只儲存在你的手機本地（SharedPreferences），不會上傳到作者或任何伺服器。\n\n2. 不收集個人資料\n本 App 不要求註冊帳號，不收集姓名、電話、電子郵件、位置或裝置識別碼，也沒有廣告與第三方追蹤分析。\n\n3. 網路\n本 App 只有在你主動點「檢查更新」時才會連線到 GitHub 查看新版本；除此之外不傳送任何任務資料。\n\n4. 日曆與通知權限\n日曆權限只用於把任務（包括你填的地點）加入你的系統日曆並設定提醒；通知權限只用於任務到期提醒；同步鬧鐘開啟時，任務名稱與到期時間會寫入你手機的鬧鐘 App。都可以在編輯任務頁逐件關閉。權限不會用於其他用途，你可隨時在系統設定中撤銷。\n\n5. 開源\nTasks 為開源軟體，你可以檢視原始碼，確認上述資料處理方式。\n\n6. 政策變更\n本政策如有更新，會隨 App 新版本公布，並更新上方日期。\n\n如有疑問，請聯絡作者 XIAO KE CHEN。",
                 "隐私政策\n\n最后更新：2026 年 12 月 24 日\n\n1. 数据存储：任务与设置全部只存手机本地，不上传任何服务器。\n2. 不收集个人资料：无需注册，没有广告与第三方追踪。\n3. 网络：只有你主动点「检查更新」时才连接 GitHub 查看新版本，其余时间不传送任务数据。\n4. 日历与通知权限仅用于加入日历与到期提醒，可随时在系统设置撤销。\n5. 本 App 为开源软件，可检视原始码确认数据处理方式。\n6. 政策更新会随新版本公布。\n\n如有疑问，请联系作者 XIAO KE CHEN。",
-                "Privacy Policy\n\nLast updated: December 24, 2026\n\n1. Data storage\nTasks is an offline-first todo app. Your tasks, categories, dates and settings are stored only on your phone (SharedPreferences) and are never uploaded to the author or any server.\n\n2. No personal data collection\nNo account is required. The app does not collect your name, phone, email, location or device identifiers, and contains no ads or third-party tracking.\n\n3. Network\nThe app connects to GitHub only when you tap \u201cCheck for updates\u201d. No task data is sent anywhere at any other time.\n\n4. Calendar and notification permissions\nCalendar permission is used only to add a task to your system calendar with a reminder when you tap it; notification permission is used only for due reminders. You may revoke them anytime in system settings.\n\n5. Open source\nTasks is open source; you can inspect the code to verify the above.\n\n6. Changes\nUpdates to this policy will be published with new app versions.\n\nQuestions: contact the author, XIAO KE CHEN.",
+                "Privacy Policy\n\nLast updated: December 24, 2026\n\n1. Data storage\nTasks is an offline-first todo app. Your tasks, categories, dates and settings are stored only on your phone (SharedPreferences) and are never uploaded to the author or any server.\n\n2. No personal data collection\nNo account is required. The app does not collect your name, phone, email, location or device identifiers, and contains no ads or third-party tracking.\n\n3. Network\nThe app connects to GitHub only when you tap \u201cCheck for updates\u201d. No task data is sent anywhere at any other time.\n\n4. Calendar and notification permissions\nCalendar permission is used only to add a task (including any location you typed) to your system calendar with a reminder; notification permission is used only for due reminders. Both syncs can be turned off per task in the edit dialog. You may revoke them anytime in system settings.\n\n5. Open source\nTasks is open source; you can inspect the code to verify the above.\n\n6. Changes\nUpdates to this policy will be published with new app versions.\n\nQuestions: contact the author, XIAO KE CHEN.",
                 "プライバシーポリシー\n\nタスクと設定は端末内にのみ保存され、サーバーへ送信されません。アカウント登録は不要で、個人情報の収集、広告、追跡はありません。ネットワーク接続は「更新を確認」をタップしたときにGitHubへ接続する場合のみです。カレンダーと通知の権限は、タスクの追加と期限通知にのみ使われます。本アプリはオープンソースです。",
                 "개인정보 처리방침\n\n작업과 설정은 휴대폰에만 저장되며 서버로 전송되지 않습니다. 계정 등록이 필요 없고 개인정보 수집, 광고, 추적이 없습니다. 네트워크는 업데이트 확인을 눌렀을 때 GitHub에 연결하는 경우에만 사용됩니다. 캘린더와 알림 권한은 일정 추가와 마감 알림에만 사용됩니다. 이 앱은 오픈소스입니다.",
                 "Política de privacidad\n\nTus tareas y ajustes se guardan solo en tu teléfono y nunca se suben a ningún servidor. No se requiere cuenta ni se recopilan datos personales; no hay anuncios ni rastreo. La red solo se usa para consultar GitHub cuando tocas «Buscar actualizaciones». Los permisos de calendario y notificaciones solo sirven para añadir tareas y avisos. La app es de código abierto.");
@@ -375,12 +516,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體與彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面帶細膩顆粒質感，底欄與 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就是你手機的語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名，新增「夜霧藍」主題風格；深淺模式可跟隨系統，小工具即時跟隨深淺切換\n\nv2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v3.0.0\n• 全面换上 Material 3 Expressive：跟随系统配色、大圆角形状、强调字体与弹簧动画\n• 液态玻璃升级颗粒版：玻璃面带细腻颗粒质感，底栏与 + 按钮一样可以拖、可以弹\n• 默认语言跟随系统，第一次打开就是你手机的语言\n• 移除 AI 提问功能，App 更轻、更专注，数据一样只存手机本地\n• 支持 Android 17，设置页图标放大、深浅模式改名，新增「夜雾蓝」主题风格；深浅模式可跟随系统，小组件即时跟随深浅切换\n\nv2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v3.0.0\n• Material 3 Expressive throughout: dynamic colour, larger expressive shapes, emphasized type and spring motion\n• Granular liquid glass: a fine, faint grain texture (clear glass, not frosted acrylic) over every glass surface; the bottom bar and + button still drag and spring\n• Language follows your system by default on first launch\n• AI Ask removed: lighter and more focused, data still stays on your phone\n• Android 17 support; larger Settings icons, a clearer dark / light mode label, a new Night mist blue theme, dark/light following the system, and a widget that follows dark/light instantly\n\nv2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v3.0.0\n• Material 3 Expressive 全面採用：ダイナミックカラー、大きな形状、強調タイポグラフィ、スプリングモーション\n• 粒状リキッドグラス：ガラス面に細かな粒感、下部バーと＋ボタンはドラッグと弾みそのまま\n• 初回起動時の言語はシステム言語に追従\n• AI質問を削除：軽く、集中できるアプリに。データは端末内のみ\n• Android 17 対応。設定アイコンを拡大し、ダーク／ライト表示を分かりやすく\n\nv2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v3.0.0\n• Material 3 Expressive 전면 적용: 동적 색상, 큰 도형, 강조 타이포그래피, 스프링 모션\n• 입자 리퀴드 글래스: 유리 표면에 고운 입자 질감, 하단 바와 + 버튼의 드래그와 탄성은 그대로\n• 첫 실행 언어는 시스템 언어를 따릅니다\n• AI 질문 제거: 더 가볍고 집중된 앱, 데이터는 휴대폰에만 저장\n• Android 17 지원, 설정 아이콘 확대와 다크/라이트 모드 이름 개선\n\nv2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v3.0.0\n• Material 3 Expressive en toda la app: color dinámico, formas más grandes, tipografía enfatizada y movimiento con muelles\n• Cristal líquido granular: textura fina de grano sobre cada superficie de cristal\n• El idioma sigue al sistema por defecto en el primer inicio\n• Preguntar a la IA eliminado: más ligera y centrada, los datos siguen en tu teléfono\n• Compatible con Android 17; iconos de Ajustes más grandes y modo oscuro / claro más claro\n\nv2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v3.0.1\n• 修復了一些已知問題\n• 修復了一些通知問題\n• 新增同步鬧鐘與日曆\n• 新增地點\n• 分類支持自定義\n\nv3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體與彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面帶細膩顆粒質感，底欄與 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就是你手機的語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名，新增「夜霧藍」主題風格；深淺模式可跟隨系統，小工具即時跟隨深淺切換\n\nv2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v3.0.1\n• 修复了一些已知问题\n• 修复了一些通知问题\n• 新增同步闹钟与日历\n• 新增地点\n• 分类支持自定义\n\nv3.0.0\n• 全面换上 Material 3 Expressive：跟随系统配色、大圆角形状、强调字体与弹簧动画\n• 液态玻璃升级颗粒版：玻璃面带细腻颗粒质感，底栏与 + 按钮一样可以拖、可以弹\n• 默认语言跟随系统，第一次打开就是你手机的语言\n• 移除 AI 提问功能，App 更轻、更专注，数据一样只存手机本地\n• 支持 Android 17，设置页图标放大、深浅模式改名，新增「夜雾蓝」主题风格；深浅模式可跟随系统，小组件即时跟随深浅切换\n\nv2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v3.0.1\n• Fixed some known issues\n• Fixed some notification issues\n• Added alarm and calendar sync\n• Added location\n• Custom categories supported\n\nv3.0.0\n• Material 3 Expressive throughout: dynamic colour, larger expressive shapes, emphasized type and spring motion\n• Granular liquid glass: a fine, faint grain texture (clear glass, not frosted acrylic) over every glass surface; the bottom bar and + button still drag and spring\n• Language follows your system by default on first launch\n• AI Ask removed: lighter and more focused, data still stays on your phone\n• Android 17 support; larger Settings icons, a clearer dark / light mode label, a new Night mist blue theme, dark/light following the system, and a widget that follows dark/light instantly\n\nv2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v3.0.1\n• 既知の問題をいくつか修正\n• 通知の問題をいくつか修正\n• アラームとカレンダーの同期を追加\n• 場所を追加\n• カテゴリのカスタムに対応\n\nv3.0.0\n• Material 3 Expressive 全面採用：ダイナミックカラー、大きな形状、強調タイポグラフィ、スプリングモーション\n• 粒状リキッドグラス：ガラス面に細かな粒感、下部バーと＋ボタンはドラッグと弾みそのまま\n• 初回起動時の言語はシステム言語に追従\n• AI質問を削除：軽く、集中できるアプリに。データは端末内のみ\n• Android 17 対応。設定アイコンを拡大し、ダーク／ライト表示を分かりやすく\n\nv2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v3.0.1\n• 알려진 문제 몇 가지 수정\n• 알림 문제 몇 가지 수정\n• 알람 및 캘린더 동기화 추가\n• 장소 추가\n• 사용자 지정 분류 지원\n\nv3.0.0\n• Material 3 Expressive 전면 적용: 동적 색상, 큰 도형, 강조 타이포그래피, 스프링 모션\n• 입자 리퀴드 글래스: 유리 표면에 고운 입자 질감, 하단 바와 + 버튼의 드래그와 탄성은 그대로\n• 첫 실행 언어는 시스템 언어를 따릅니다\n• AI 질문 제거: 더 가볍고 집중된 앱, 데이터는 휴대폰에만 저장\n• Android 17 지원, 설정 아이콘 확대와 다크/라이트 모드 이름 개선\n\nv2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v3.0.1\n• Corregidos algunos problemas conocidos\n• Corregidos algunos problemas de notificaciones\n• Añadida sincronización de alarma y calendario\n• Añadido lugar\n• Categorías personalizadas compatibles\n\nv3.0.0\n• Material 3 Expressive en toda la app: color dinámico, formas más grandes, tipografía enfatizada y movimiento con muelles\n• Cristal líquido granular: textura fina de grano sobre cada superficie de cristal\n• El idioma sigue al sistema por defecto en el primer inicio\n• Preguntar a la IA eliminado: más ligera y centrada, los datos siguen en tu teléfono\n• Compatible con Android 17; iconos de Ajustes más grandes y modo oscuro / claro más claro\n\nv2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
         put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
         put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
         put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
@@ -448,6 +589,18 @@ public class MainActivity extends Activity {
         return v[idx];
     }
     private String[] cats() { return new String[]{t("cat0"), t("cat1"), t("cat2"), t("cat3"), t("cat4")}; }
+    /** Display name of a task category, custom name when cat == 5. */
+    private String catName(Task task) {
+        if (task.cat == 5 && task.customCat != null
+                && !task.customCat.trim().isEmpty()) return task.customCat.trim();
+        return cats()[clamp(task.cat, 0, 4)];
+    }
+    /** Clean a user-typed category name; empty stays empty (not saved). */
+    private static String cleanCustomCat(String raw) {
+        if (raw == null) return "";
+        String v = raw.replace('\u0001', ' ').replace('\n', ' ').trim();
+        return v.length() > 20 ? v.substring(0, 20).trim() : v;
+    }
     private String[] pris() { return new String[]{t("pri0"), t("pri1"), t("pri2")}; }
     private String[] reps() { return new String[]{t("rep0"), t("rep1"), t("rep2"), t("rep3")}; }
 
@@ -472,6 +625,8 @@ public class MainActivity extends Activity {
         YUE.put("cat2", "購物");
         YUE.put("cat3", "學習");
         YUE.put("cat4", "其他");
+        YUE.put("customcat", "自定義");
+        YUE.put("customcathint", "輸入分類名稱");
         YUE.put("pri0", "低");
         YUE.put("pri1", "中");
         YUE.put("pri2", "高");
@@ -493,6 +648,46 @@ public class MainActivity extends Activity {
         YUE.put("addedcal", "已加入「%s」日曆，提早10分鐘通知");
         YUE.put("nocal", "搵唔到可以寫入嘅日曆，請檢查日曆權限");
         YUE.put("calfail", "加入日曆失敗");
+        YUE.put("location", "地點");
+        YUE.put("locationhint", "地點（可以唔填）");
+        YUE.put("synccal", "同步日曆提醒");
+        YUE.put("syncalarm", "同步鬧鐘提醒");
+        YUE.put("synccalshort", "同步日曆");
+        YUE.put("syncalarmshort", "同步鬧鐘");
+        YUE.put("pickdatefirst", "請先揀日期，再開啟同步日曆同同步鬧鐘");
+        YUE.put("cleardate", "清除日期");
+        YUE.put("notifdenied", "通知權限未開，鬧鐘提醒唔會彈出，可以喺系統設定開返");
+        YUE.put("clockfail", "搵唔到鬧鐘 App，同步唔到系統鬧鐘，通知提醒照常");
+        YUE.put("notifhelp", "通知唔顯示？");
+        YUE.put("notifopen", "開啟通知");
+        YUE.put("bgopen", "開啟後台運行");
+        YUE.put("stateon", "已開啟");
+        YUE.put("stateoff", "未開啟");
+        YUE.put("notifgoto", "去開啟");
+        YUE.put("settingfail", "開唔到系統設定，請去手機設定入面手動開啟");
+
+        YUE.put("selectall", "全選");
+        YUE.put("selectedcount", "揀咗 %d 件");
+        YUE.put("batchcomplete", "完成揀咗嘅");
+        YUE.put("batchuncomplete", "取消完成");
+        YUE.put("batchdeleteask", "確定刪除揀咗嘅 %d 件任務？");
+        YUE.put("batchcategory", "改分類");
+        YUE.put("back", "返去");
+        YUE.put("notifpageintro", "通知唔出現，通常係系統擋住咗通知或者後台運行。先用上面兩個掣直達系統設定開啟，再跟下面你部手機系統嘅教程檢查一次。選單名可能因版本唔同有少少分別。");
+        YUE.put("tutxiaomi", "小米 HyperOS / MIUI");
+        YUE.put("tutxiaomibody", "1. 設定 → 應用設定 → 應用管理 → Tasks → 通知管理：開允許通知同鎖屏通知。\n2. 同一頁開自啟動。\n3. 省電策略揀「無限制」。");
+        YUE.put("tutvivo", "vivo / iQOO OriginOS");
+        YUE.put("tutvivobody", "1. 設定 → 通知與狀態欄 → 應用通知管理 → Tasks：開允許通知、浮動通知同鎖定螢幕通知。\n2. 設定 → 電池 → 背景耗電管理 → Tasks：揀允許背景高耗電。\n3. 應用管理入面開 Tasks 嘅自啟動。");
+        YUE.put("tutoppo", "OPPO / OnePlus ColorOS");
+        YUE.put("tutoppobody", "1. 設定 → 通知與狀態欄 → Tasks：開允許通知同鎖屏顯示。\n2. 設定 → 應用管理 → Tasks → 耗電管理：開允許背景活動同自啟動。");
+        YUE.put("tutsamsung", "三星 One UI");
+        YUE.put("tutsamsungbody", "1. 設定 → 應用程式 → Tasks → 通知：開允許通知。\n2. 同一頁電池揀「不受限制」。\n3. 設定 → 通知 → 鎖定螢幕：開顯示通知，揀顯示內容。選單名唔同時喺設定搜「鎖定螢幕」。\n4. Now Bar（One UI 7 以上先有）冇出現 Tasks 嗰陣（進階）：先喺設定搜「版本號碼」連撳七次開開發人員選項，再搜「開放所有應用程式即時通知」並開啟，返去 Tasks 新增或者編輯一件任務觸發通知。唔想開開發人員選項可以跳過，通知欄常駐唔受影響。");
+        YUE.put("tuthuawei", "華為 EMUI / HarmonyOS");
+        YUE.put("tuthuaweibody", "1. 設定 → 應用程式 → Tasks → 通知：開允許通知同鎖屏通知。\n2. 設定 → 電池 → 啟動管理 → Tasks：改手動管理，自啟動、關聯啟動、背景活動全部開。");
+        YUE.put("tutpixel", "原生 Android / Pixel");
+        YUE.put("tutpixelbody", "1. 設定 → 應用程式 → Tasks → 通知：開晒所有通知。\n2. 同一頁電池揀「不受限制」。\n3. 設定 → 通知 → 鎖定螢幕上嘅通知：揀顯示所有內容。");
+        YUE.put("pasttimetitle", "時間已經過咗");
+        YUE.put("pasttimebody", "你揀嘅時間已經過咗，同步日曆／同步鬧鐘冇辦法提醒過去嘅時間。請改做未來嘅時間，或者先喺呢一頁將「同步日曆」同「同步鬧鐘」閂咗，再重新儲存呢件任務。");
         YUE.put("stats", "統計");
         YUE.put("langopt", "語言 Language");
         YUE.put("darklightopt", "深淺模式");
@@ -509,7 +704,7 @@ public class MainActivity extends Activity {
         YUE.put("darkon", "已開啟");
         YUE.put("darkoff", "已關閉");
         YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同桌面小工具");
-        YUE.put("version", "版本 v3.0.0");
+        YUE.put("version", "版本 v3.0.1");
         YUE.put("previewbadge", "預覽版");
         YUE.put("author", "作者：XIAO KE CHEN");
         YUE.put("contact", "聯絡作者");
@@ -519,7 +714,7 @@ public class MainActivity extends Activity {
         YUE.put("terms", "用戶協議");
         YUE.put("close", "關閉");
         YUE.put("agreehint", "撳「開始使用」即表示你同意用戶協議同私隱政策。");
-        YUE.put("privacybody", "私隱政策\n\n最後更新：2026 年 12 月 24 日\n\n1. 資料儲存：任務同設定全部只存手機本地，唔會上傳去任何伺服器。\n2. 唔收集個人資料：唔使註冊，冇廣告同第三方追蹤。\n3. 網絡：只有你主動撳「檢查更新」嗰陣先會連去 GitHub 睇新版本，其他時間唔會傳送任務資料。\n4. 日曆同通知權限只用嚟加入日曆同到期提醒，可以隨時喺系統設定撤銷。\n5. 呢個 App 係開源軟件，可以睇原始碼確認資料點處理。\n6. 政策更新會跟新版本公布。\n\n有疑問請聯絡作者 XIAO KE CHEN。");
+        YUE.put("privacybody", "私隱政策\n\n最後更新：2026 年 12 月 24 日\n\n1. 資料儲存：任務同設定全部只存手機本地，唔會上傳去任何伺服器。\n2. 唔收集個人資料：唔使註冊，冇廣告同第三方追蹤。\n3. 網絡：只有你主動撳「檢查更新」嗰陣先會連去 GitHub 睇新版本，其他時間唔會傳送任務資料。\n4. 日曆同通知權限只用嚟加入日曆同到期提醒；同步鬧鐘開咗嗰陣，任務名稱同時會寫入手機鬧鐘 App，可以隨時喺系統設定撤銷。\n5. 呢個 App 係開源軟件，可以睇原始碼確認資料點處理。\n6. 政策更新會跟新版本公布。\n\n有疑問請聯絡作者 XIAO KE CHEN。");
         YUE.put("termsbody", "用戶協議\n\n最後更新：2026 年 12 月 24 日\n\n1. Tasks 係 XIAO KE CHEN 開發嘅免費開源待辦 App，提供離線任務管理同日曆提醒。\n2. 你可以跟開源授權使用同分享原始碼，再發布請保留作者署名。\n3. 本 App 按「現狀」提供，唔附任何保證；資料遺失等損失作者唔承擔責任，重要資料請自己備份。\n4. 請合法使用本 App。\n5. 系統日曆同 GitHub 更新檢查係第三方服務，跟返佢哋自己嘅條款。\n6. 協議更新會跟新版本公布，繼續使用即視為同意。\n\n撳「開始使用」即表示同意本協議同私隱政策。");
         YUE.put("setlang", "設定你嘅語言");
         YUE.put("current", "（而家）");
@@ -562,7 +757,7 @@ public class MainActivity extends Activity {
         YUE.put("downloadfail", "下載更新失敗：%s");
         YUE.put("installfail", "開唔到安裝畫面：%s");
         YUE.put("changelog", "更新日誌");
-        YUE.put("changelogbody", "v3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體同彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面有細膩顆粒質感，底欄同 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就係你手機嘅語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名\n\nv2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("changelogbody", "v3.0.1\n• 修復咗一啲已知問題\n• 修復咗一啲通知問題\n• 新增同步鬧鐘同日曆\n• 新增地點\n• 分類支援自定義\n\nv3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體同彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面有細膩顆粒質感，底欄同 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就係你手機嘅語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名\n\nv2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
         YUE.put("themeopt", "主題風格");
         YUE.put("theme0", "奶油黃");
         YUE.put("theme1", "藍色");
@@ -1181,6 +1376,11 @@ public class MainActivity extends Activity {
                     .remove("geminikey").apply();
         }
         load();
+        ensureTaskIds();
+        save();
+        // Re-arm every future reminder under the stable per-task
+        // identity; this also cancels v3.0.0-era legacy alarms.
+        for (Task task : tasks) scheduleReminder(task);
         build();
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{
@@ -1193,6 +1393,23 @@ public class MainActivity extends Activity {
                     "android.permission.WRITE_CALENDAR"}, 1);
         }
         if (!prefs().getBoolean("onboarded", false)) onboarding();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+            String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        refreshNotifStatus();
+        if (Build.VERSION.SDK_INT >= 33) {
+            for (int i = 0; i < permissions.length; i++) {
+                if ("android.permission.POST_NOTIFICATIONS".equals(permissions[i])
+                        && grantResults[i] != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    showMessageDialog(t("notifhelp"), t("notifdenied"),
+                            t("notifgoto"), () -> openNotificationSettings(),
+                            t("cancel"), null, false);
+                }
+            }
+        }
     }
 
     @Override
@@ -1214,6 +1431,9 @@ public class MainActivity extends Activity {
             try { installApk(apk); } catch (Exception ignored) { }
         }
         TodayTasksWidget.updateAll(this);
+        // Back from system notification / battery settings: re-read
+        // the live status so 已開啟/未開啟 flips without a restart.
+        refreshNotifStatus();
     }
 
     @Override
@@ -1504,10 +1724,29 @@ public class MainActivity extends Activity {
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout chipRow = new LinearLayout(this);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] filters = {{"all", t("all")}, {"today", t("today")},
-                {"overdue", t("overdue")}, {"done", t("donefilter")},
-                {"cat0", t("cat0")}, {"cat1", t("cat1")}, {"cat2", t("cat2")},
-                {"cat3", t("cat3")}, {"cat4", t("cat4")}};
+        ArrayList<String[]> filterList = new ArrayList<>();
+        filterList.add(new String[]{"all", t("all")});
+        filterList.add(new String[]{"today", t("today")});
+        filterList.add(new String[]{"overdue", t("overdue")});
+        filterList.add(new String[]{"done", t("donefilter")});
+        for (int i = 0; i < 5; i++) filterList.add(new String[]{"cat" + i, t("cat" + i)});
+        // Custom categories that exist on tasks get their own chip.
+        for (Task task : tasks) {
+            if (task.cat == 5) {
+                String name = cleanCustomCat(task.customCat);
+                if (!name.isEmpty()) {
+                    boolean seen = false;
+                    for (String[] f : filterList) if (f[0].equals("custom:" + name)) seen = true;
+                    if (!seen) filterList.add(new String[]{"custom:" + name, name});
+                }
+            }
+        }
+        if (filter.startsWith("custom:")) {
+            boolean alive = false;
+            for (String[] f : filterList) if (f[0].equals(filter)) alive = true;
+            if (!alive) filter = "all";
+        }
+        String[][] filters = filterList.toArray(new String[0][]);
         for (String[] f : filters) {
             final String key = f[0];
             TextView chip = tv((filter.equals(key) ? "✓ " : "") + f[1], 14,
@@ -1581,13 +1820,50 @@ public class MainActivity extends Activity {
      * background follows dark mode and theme instead of the white system
      * dialog (flashbang in dark theme).
      */
+    /** Compact on/off chip for the per-task sync switches. */
+    private TextView syncChip(String label, final boolean[] state,
+                              final boolean[] enabled) {
+        final TextView chip = tv("", 14, textC(), true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setMinimumHeight(80);
+        chip.setPadding(12, 10, 12, 10);
+        Runnable paint = () -> {
+            chip.setText((state[0] ? "✓ " : "✕ ") + label);
+            // No date chosen: both sync switches are greyed out
+            // (they do nothing without a date) but still tappable
+            // so the user gets the pick-a-date-first prompt.
+            chip.setAlpha(enabled[0] ? 1f : 0.38f);
+            chip.setTextColor(enabled[0] && state[0]
+                    ? accentOnGlass() : mutedC());
+            chip.setBackground(enabled[0] && state[0]
+                    ? glassBg(accentSoft(), 999, 0xFF, 0xFF) : glassChip(999));
+        };
+        paint.run();
+        chip.setTag(paint);
+        chip.setOnClickListener(v -> {
+            if (!enabled[0]) {
+                // Forcing a sync switch on without a date: prompt
+                // first, switch stays OFF.
+                Toast.makeText(this, t("pickdatefirst"),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            state[0] = !state[0];
+            paint.run();
+        });
+        return chip;
+    }
+
     private void showTaskDialog(final Task task) {
         final boolean isNew = task == null;
         LinearLayout box = dialogCard();
-
+        // Compact (v3.0.1): options grew (location added), so the whole
+        // dialog shrinks to fit one screen without scrolling.
+        box.setPadding(40, 26, 40, 22);
         TextView title = dialogTitle(isNew ? t("add") : t("edit"));
+        title.setTextSize(19);
         box.addView(title, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 24));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 14));
 
         EditText titleIn = new EditText(this);
         if (isNew) titleIn.setHint(t("addhint"));
@@ -1595,67 +1871,151 @@ public class MainActivity extends Activity {
         titleIn.setTextColor(textC());
         titleIn.setHintTextColor(mutedC());
         titleIn.setBackground(glassChip( 24));
-        titleIn.setPadding(32, 28, 32, 28);
+        titleIn.setPadding(28, 16, 28, 16);
+        titleIn.setMinimumHeight(80);
         box.addView(titleIn);
 
-        Chooser catSp = catChooser(isNew ? 0 : task.cat);
+        EditText locIn = new EditText(this);
+        locIn.setHint(t("locationhint"));
+        if (!isNew) locIn.setText(task.location);
+        locIn.setTextColor(textC());
+        locIn.setHintTextColor(mutedC());
+        locIn.setBackground(glassChip( 24));
+        locIn.setPadding(28, 16, 28, 16);
+        locIn.setMinimumHeight(80);
+        box.addView(locIn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 0));
+
+        Chooser catSp = catChooser(isNew ? 0 : task.cat, isNew ? "" : task.customCat);
         Chooser priSp = priChooser(isNew ? 1 : task.pri);
         Chooser repSp = repChooser(isNew ? 0 : task.repeat);
+        catSp.view.setMinimumHeight(80);
+        priSp.view.setMinimumHeight(80);
+        repSp.view.setMinimumHeight(80);
         box.addView(catSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 12));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 8));
         box.addView(priSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 8));
         box.addView(repSp.view, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 8));
 
         final long[] dueHolder = {isNew ? 0 : task.due};
+        // Per-task sync switches (v3.0.1): one compact row, two chips.
+        // No global settings switches; each task decides for itself.
+        // Both default OFF for a new task: without a chosen date they
+        // do nothing, so they stay greyed (tapping prompts to pick a
+        // date first) until a date is chosen, and still start OFF.
+        // Editing shows the task's stored flags.
+        final boolean[] syncCalState = {!isNew && task.due > 0 && task.syncCal};
+        final boolean[] syncAlarmState = {!isNew && task.due > 0 && task.syncAlarm};
+        final boolean[] syncEnabled = {dueHolder[0] > 0};
+        final TextView syncCalChip = syncChip(t("synccalshort"),
+                syncCalState, syncEnabled);
+        final TextView syncAlarmChip = syncChip(t("syncalarmshort"),
+                syncAlarmState, syncEnabled);
+        final Runnable refreshSyncChips = () -> {
+            syncEnabled[0] = dueHolder[0] > 0;
+            if (!syncEnabled[0]) {
+                // Date cleared: both switches reset to OFF, greyed.
+                syncCalState[0] = false;
+                syncAlarmState[0] = false;
+            }
+            ((Runnable) syncCalChip.getTag()).run();
+            ((Runnable) syncAlarmChip.getTag()).run();
+        };
         TextView dateBtn = tv(dueHolder[0] > 0 ? "" + fmt(dueHolder[0]) : t("pickdate"),
                 15, textC(), false);
         dateBtn.setBackground(glassChip( 28));
-        dateBtn.setPadding(36, 0, 36, 0);
-        dateBtn.setMinimumHeight(112);
+        dateBtn.setPadding(32, 0, 32, 0);
+        dateBtn.setMinimumHeight(80);
         dateBtn.setGravity(Gravity.CENTER_VERTICAL);
         compoundIcon(dateBtn, R.drawable.ic_calendar, textC());
         dateBtn.setOnClickListener(v -> pickDateTime(dueHolder[0], ms -> {
             dueHolder[0] = ms;
-            dateBtn.setText("" + fmt(ms));
+            dateBtn.setText(ms > 0 ? "" + fmt(ms) : t("pickdate"));
+            refreshSyncChips.run();
         }));
         box.addView(dateBtn);
+
+        LinearLayout syncRow = new LinearLayout(this);
+        syncRow.setOrientation(LinearLayout.HORIZONTAL);
+        syncRow.addView(syncCalChip,
+                margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, 6, 0));
+        syncRow.addView(syncAlarmChip,
+                margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 6, 0, 0, 0));
+        box.addView(syncRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 0));
 
         final Dialog dlg = createStyledDialog(box, 0.9f, true);
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         Button cancel = dialogButton(t("cancel"), false);
+        cancel.setMinimumHeight(80); cancel.setPadding(32, 14, 32, 14);
         cancel.setOnClickListener(v -> dlg.dismiss());
         btnRow.addView(cancel, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, 10, 0));
         Button ok = dialogButton(isNew ? t("add") : t("save"), true);
+        ok.setMinimumHeight(80); ok.setPadding(32, 14, 32, 14);
         if (isNew) compoundIcon(ok, R.drawable.ic_plus, Color.WHITE);
         ok.setOnClickListener(v -> {
             String text = titleIn.getText().toString().trim();
             if (text.isEmpty()) return;
+            // Past-time guard (v3.0.1): calendar/alarm sync cannot
+            // remind about a time that already passed. Block saving,
+            // keep the dialog and input intact, and tell the user to
+            // pick a future time or turn both sync switches off here
+            // first. Past time with both switches off is allowed
+            // (overdue tasks are legitimate).
+            if (dueHolder[0] > 0
+                    && dueHolder[0] <= System.currentTimeMillis()
+                    && (syncCalState[0] || syncAlarmState[0])) {
+                showInfoDialog(t("pasttimetitle"), t("pasttimebody"));
+                return;
+            }
+            String loc = locIn.getText().toString().trim();
             if (isNew) {
                 // no natural-language parsing here (+ button): title as typed,
                 // category/priority/repeat from choosers, date from picker
                 Task nt = new Task(text, catSp.selected, priSp.selected,
                         dueHolder[0], false, repSp.selected);
+                nt.id = nextTaskId();
+                nt.location = loc;
+                nt.customCat = catSp.selected == 5
+                        ? cleanCustomCat(catSp.customName) : "";
+                if (nt.cat == 5 && nt.customCat.isEmpty()) nt.cat = 4;
+                nt.syncCal = syncCalState[0];
+                nt.syncAlarm = syncAlarmState[0];
                 tasks.add(0, nt);
                 save();
                 scheduleReminder(nt);
+                syncSystemClockAlarm(nt);
+                syncCalendarEvent(nt);
+                save();
             } else {
+                cancelReminder(task); // old alarm identity/time first
                 task.title = text;
                 task.cat = catSp.selected;
+                task.customCat = catSp.selected == 5
+                        ? cleanCustomCat(catSp.customName) : "";
+                if (task.cat == 5 && task.customCat.isEmpty()) task.cat = 4;
                 task.pri = priSp.selected;
                 task.repeat = repSp.selected;
                 task.due = dueHolder[0];
+                task.location = loc;
+                task.syncCal = syncCalState[0];
+                task.syncAlarm = syncAlarmState[0];
                 save();
-                scheduleReminder(task);
+                scheduleReminder(task); // shade notice always; sync gates alarm
+                syncSystemClockAlarm(task); // no-op unless due changed / newly on
+                if (task.syncCal) syncCalendarEvent(task);
+                else deleteCalendarEvent(task);
+                save();
             }
             dlg.dismiss();
-            refreshList();
+            build(); // filter chips may gain a custom category
         });
         btnRow.addView(ok, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
         box.addView(btnRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 0));
         dlg.show();
     }
 
@@ -1861,6 +2221,8 @@ public class MainActivity extends Activity {
         final String[] items;
         final int[] icons;
         int selected;
+        boolean isCategory = false; // category chooser has a custom option
+        String customName = "";
         Runnable onSelected;
         boolean brandIcons = false; // official logos: never tint
 
@@ -1897,7 +2259,9 @@ public class MainActivity extends Activity {
 
         void setSelected(int idx) {
             selected = idx;
-            label.setText(items[idx]);
+            label.setText(isCategory && idx == 5
+                    && !cleanCustomCat(customName).isEmpty()
+                    ? cleanCustomCat(customName) : items[idx]);
             leadIcon.setImageResource(icons[idx]);
             if (brandIcons) leadIcon.clearColorFilter();
             else leadIcon.setColorFilter(accentOnGlass(), PorterDuff.Mode.SRC_IN);
@@ -1910,10 +2274,62 @@ public class MainActivity extends Activity {
         return new Chooser(title, items, icons, initial);
     }
 
-    private Chooser catChooser(int initial) {
-        return chooser(t("category"), cats(), new int[]{R.drawable.ic_user,
+    private Chooser catChooser(int initial, String customName) {
+        String[] base = cats();
+        String[] items = new String[6];
+        System.arraycopy(base, 0, items, 0, 5);
+        items[5] = t("customcat");
+        Chooser ch = chooser(t("category"), items, new int[]{R.drawable.ic_user,
                 R.drawable.ic_briefcase, R.drawable.ic_cart, R.drawable.ic_book,
-                R.drawable.ic_tag}, initial);
+                R.drawable.ic_tag, R.drawable.ic_plus}, clamp(initial, 0, 5));
+        ch.isCategory = true;
+        ch.customName = cleanCustomCat(customName);
+        if (ch.selected == 5 && !ch.customName.isEmpty()) {
+            ch.label.setText(ch.customName);
+        }
+        return ch;
+    }
+
+    /** Small input dialog for a custom category name. */
+    private void promptCustomCat(final Chooser ch, final Dialog pickerDlg) {
+        LinearLayout card = dialogCard();
+        card.setPadding(40, 30, 40, 26);
+        TextView title = dialogTitle(t("customcat"));
+        title.setTextSize(19);
+        card.addView(title, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 14));
+        final EditText in = new EditText(this);
+        in.setHint(t("customcathint"));
+        in.setText(ch.customName);
+        in.setSelection(in.getText().length());
+        in.setSingleLine(true);
+        in.setTextColor(textC());
+        in.setHintTextColor(mutedC());
+        in.setBackground(glassChip(24));
+        in.setPadding(28, 16, 28, 16);
+        in.setMinimumHeight(88);
+        card.addView(in);
+        final Dialog dlg = createStyledDialog(card, 0.86f, true);
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = dialogButton(t("cancel"), false);
+        cancel.setMinimumHeight(88); cancel.setPadding(32, 14, 32, 14);
+        cancel.setOnClickListener(v -> dlg.dismiss());
+        btnRow.addView(cancel, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, 10, 0));
+        Button ok = dialogButton(t("save"), true);
+        ok.setMinimumHeight(88); ok.setPadding(32, 14, 32, 14);
+        ok.setOnClickListener(v -> {
+            String name = cleanCustomCat(in.getText().toString());
+            if (name.isEmpty()) return; // empty is not saved as custom
+            ch.customName = name;
+            ch.setSelected(5);
+            dlg.dismiss();
+            pickerDlg.dismiss();
+        });
+        btnRow.addView(ok, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
+        card.addView(btnRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 16, 0, 0));
+        dlg.show();
     }
 
     private Chooser priChooser(int initial) {
@@ -1953,13 +2369,21 @@ public class MainActivity extends Activity {
             icLp.gravity = Gravity.CENTER;
             badge.addView(ic, icLp);
             row.addView(badge, lp(88, 88, 0));
-            TextView name = tv(ch.items[idx], 16, sel ? accentOnGlass() : textC(), sel);
+            String rowLabel = ch.isCategory && idx == 5
+                    && !cleanCustomCat(ch.customName).isEmpty()
+                    ? ch.items[idx] + " · " + cleanCustomCat(ch.customName)
+                    : ch.items[idx];
+            TextView name = tv(rowLabel, 16, sel ? accentOnGlass() : textC(), sel);
             row.addView(name, margins(lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 24, 0, 0, 0));
             if (sel) row.addView(icon(R.drawable.ic_check, 60, accentOnGlass()));
             animateIn(row, idx * 60L);
             row.setOnClickListener(v -> {
-                ch.setSelected(idx);
-                dlg.dismiss();
+                if (ch.isCategory && idx == 5) {
+                    promptCustomCat(ch, dlg);
+                } else {
+                    ch.setSelected(idx);
+                    dlg.dismiss();
+                }
             });
             card.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 14));
@@ -2164,6 +2588,19 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 18, 0, 0));
 
         Dialog dlg = createStyledDialog(card, 0.92f, true);
+        // Clear date: back to no date (sync switches grey out again).
+        TextView clearBtn = tv(t("cleardate"), 14, mutedC(), true);
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setBackground(glassChip(999));
+        clearBtn.setPadding(28, 14, 28, 14);
+        clearBtn.setClickable(true);
+        clearBtn.setFocusable(true);
+        clearBtn.setOnClickListener(v -> {
+            cb.onPicked(0);
+            dlg.dismiss();
+        });
+        card.addView(clearBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 18, 0, 0));
         card.addView(dialogButtonRow(dlg, t("cancel"), null, t("save"), () -> {
             Calendar c = (Calendar) sel.clone();
             c.set(Calendar.HOUR_OF_DAY, hour[0]);
@@ -2190,11 +2627,9 @@ public class MainActivity extends Activity {
             statsLine.setText(String.format(t("statsfmt"), tasks.size(), done)
                     + "\n" + String.format(t("duefmt"), dueToday, overdue));
         }
-        ArrayList<Task> visible = new ArrayList<>();
-        for (Task task : tasks) {
-            if (matches(task, todayStart)) visible.add(task);
-        }
+        ArrayList<Task> visible = visibleTasks();
         boolean any = !visible.isEmpty();
+        if (selectMode) listBox.addView(selectActionBar());
         for (int i = 0; i < visible.size(); i++) {
             listBox.addView(taskRow(visible.get(i),
                     i == 0, i == visible.size() - 1));
@@ -2205,6 +2640,145 @@ public class MainActivity extends Activity {
             empty.setPadding(0, 64, 0, 64);
             listBox.addView(empty);
         }
+    }
+
+    /** Tasks currently shown (filter + search applied). */
+    private ArrayList<Task> visibleTasks() {
+        long todayStart = startOfToday();
+        ArrayList<Task> visible = new ArrayList<>();
+        for (Task task : tasks) {
+            if (matches(task, todayStart)) visible.add(task);
+        }
+        return visible;
+    }
+
+    private void exitSelectMode() {
+        selectMode = false;
+        selectedTasks.clear();
+        refreshList();
+    }
+
+    private void toggleSelected(Task task) {
+        if (!selectedTasks.remove(task)) selectedTasks.add(task);
+        refreshList();
+    }
+
+    /** Action bar shown above the list while multi-selecting. */
+    private View selectActionBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setBackground(glassCard(32));
+        bar.setPadding(24, 18, 24, 18);
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
+        TextView count = tv(String.format(t("selectedcount"),
+                selectedTasks.size()), 16, textC(), true);
+        row1.addView(count, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row1.addView(selectChip(t("selectall"), false, v -> {
+            selectedTasks.addAll(visibleTasks());
+            refreshList();
+        }));
+        row1.addView(selectChip(t("cancel"), false, v -> exitSelectMode()));
+        bar.addView(row1);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        row2.addView(selectChip(t("batchcomplete"), false,
+                v -> batchSetDone(true)));
+        row2.addView(selectChip(t("batchuncomplete"), false,
+                v -> batchSetDone(false)));
+        row2.addView(selectChip(t("batchcategory"), false,
+                v -> batchCategoryDialog()));
+        row2.addView(selectChip(t("delete"), true, v -> batchDelete()));
+        bar.addView(row2, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 12, 0, 0));
+        LinearLayout.LayoutParams barLp = lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        barLp.setMargins(0, 0, 0, 10);
+        bar.setLayoutParams(barLp);
+        return bar;
+    }
+
+    private TextView selectChip(String label, boolean danger,
+                                View.OnClickListener action) {
+        TextView chip = tv(label, 14,
+                danger ? (dark ? 0xFFF2B8B5 : 0xFFB3261E) : accentOnGlass(), true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setBackground(glassChip(999));
+        chip.setPadding(26, 14, 26, 14);
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        pressable(chip);
+        chip.setOnClickListener(action);
+        LinearLayout.LayoutParams chipLp = lp(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        chipLp.setMargins(6, 0, 6, 0);
+        chip.setLayoutParams(chipLp);
+        return chip;
+    }
+
+    /** Batch complete / uncomplete through the shared per-task logic
+     *  (notification, alarm, calendar cleanup and the one-next
+     *  repeat rule all run exactly as for a single task). */
+    private void batchSetDone(boolean done) {
+        if (selectedTasks.isEmpty()) return;
+        ArrayList<Task> batch = new ArrayList<>(selectedTasks);
+        selectMode = false;
+        selectedTasks.clear();
+        for (Task task : batch) {
+            if (tasks.contains(task)) setTaskDone(task, done);
+        }
+        refreshList();
+    }
+
+    private void batchDelete() {
+        if (selectedTasks.isEmpty()) return;
+        final ArrayList<Task> batch = new ArrayList<>(selectedTasks);
+        showMessageDialog(t("delete"),
+                String.format(t("batchdeleteask"), batch.size()),
+                t("delete"), () -> {
+                    for (Task task : batch) {
+                        cancelReminder(task);
+                        deleteCalendarEvent(task);
+                        tasks.remove(task);
+                    }
+                    selectMode = false;
+                    selectedTasks.clear();
+                    save();
+                    refreshList();
+                }, t("cancel"), null, true);
+    }
+
+    /** Batch change category (including a custom name). */
+    private void batchCategoryDialog() {
+        if (selectedTasks.isEmpty()) return;
+        final ArrayList<Task> batch = new ArrayList<>(selectedTasks);
+        LinearLayout card = dialogCard();
+        card.setPadding(40, 34, 40, 28);
+        card.addView(dialogTitle(t("batchcategory")), margins(
+                lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 20));
+        final Chooser ch = catChooser(0, "");
+        card.addView(ch.view);
+        final Dialog dlg = createStyledDialog(card, 0.86f, true);
+        card.addView(dialogButtonRow(dlg, t("cancel"), null, t("save"), () -> {
+            if (ch.selected == 5 && cleanCustomCat(ch.customName).isEmpty()) {
+                return; // empty custom name is not saved
+            }
+            for (Task task : batch) {
+                task.cat = ch.selected;
+                task.customCat = ch.selected == 5
+                        ? cleanCustomCat(ch.customName) : "";
+            }
+            selectMode = false;
+            selectedTasks.clear();
+            save();
+            refreshList();
+        }, false), margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 24, 0, 0));
+        dlg.show();
     }
 
     private long startOfToday() {
@@ -2218,7 +2792,9 @@ public class MainActivity extends Activity {
 
     private boolean matches(Task task, long todayStart) {
         if (!query.isEmpty()
-                && !task.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) {
+                && !task.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))
+                && !catName(task).toLowerCase(Locale.ROOT)
+                        .contains(query.toLowerCase(Locale.ROOT))) {
             return false;
         }
         switch (filter) {
@@ -2231,6 +2807,10 @@ public class MainActivity extends Activity {
             case "cat0": case "cat1": case "cat2": case "cat3": case "cat4":
                 return task.cat == Integer.parseInt(filter.substring(3));
             default:
+                if (filter.startsWith("custom:")) {
+                    return task.cat == 5 && filter.substring(7)
+                            .equals(cleanCustomCat(task.customCat));
+                }
                 return true;
         }
     }
@@ -2239,14 +2819,34 @@ public class MainActivity extends Activity {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.HORIZONTAL);
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setBackground(glassRow(first, last));
+        boolean selected = selectMode && selectedTasks.contains(task);
+        item.setBackground(selected
+                ? glassBg(accentSoft(), 32, 0xFF, 0xFF) : glassRow(first, last));
         item.setPadding(30, 30, 24, 30);
+        // Long-press enters multi-select with this task selected.
+        item.setOnLongClickListener(v -> {
+            if (!selectMode) {
+                selectMode = true;
+                selectedTasks.clear();
+                selectedTasks.add(task);
+                refreshList();
+            }
+            return true;
+        });
 
         CheckBox cb = new CheckBox(this);
         cb.setButtonTintList(ColorStateList.valueOf(
                 dark ? 0xFFE8EAED : accent()));
-        cb.setChecked(task.done);
-        cb.setOnCheckedChangeListener((button, checked) -> setTaskDone(task, checked));
+        if (selectMode) {
+            // In selection mode the checkbox means selected, not done.
+            cb.setChecked(selected);
+            cb.setOnCheckedChangeListener(
+                    (button, checked) -> toggleSelected(task));
+        } else {
+            cb.setChecked(task.done);
+            cb.setOnCheckedChangeListener(
+                    (button, checked) -> setTaskDone(task, checked));
+        }
         item.addView(cb);
 
         LinearLayout mid = new LinearLayout(this);
@@ -2257,12 +2857,26 @@ public class MainActivity extends Activity {
             title.setTextColor(mutedC());
         }
         mid.addView(title);
-        String meta = (task.pri == 2 ? "" : "") + cats()[task.cat]
+        String meta = (task.pri == 2 ? "" : "") + catName(task)
                 + " · " + t("priority") + pris()[task.pri]
                 + (task.repeat > 0 ? " · " + reps()[task.repeat] : "")
-                + (task.due > 0 ? " · " + t("duelabel") + " " + fmt(task.due) : "");
+                + (task.due > 0 ? " · " + t("duelabel") + " " + fmt(task.due) : "")
+                + (task.location != null && !task.location.isEmpty()
+                        ? " · 📍" + task.location : "");
         mid.addView(tv(meta, 14, mutedC(), false));
-        mid.setOnClickListener(v -> editTask(task));
+        mid.setOnClickListener(v -> {
+            if (selectMode) toggleSelected(task);
+            else editTask(task);
+        });
+        mid.setOnLongClickListener(v -> {
+            if (!selectMode) {
+                selectMode = true;
+                selectedTasks.clear();
+                selectedTasks.add(task);
+                refreshList();
+            }
+            return true;
+        });
         item.addView(mid, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         // Priority badge: expressive shape + colour (high = error
@@ -2280,13 +2894,23 @@ public class MainActivity extends Activity {
 
         ImageView calBtn = icon(R.drawable.ic_calendar_plus, 76, textC());
         calBtn.setPadding(16, 16, 16, 16);
-        calBtn.setOnClickListener(v -> addToCalendar(task));
+        if (selectMode) {
+            calBtn.setAlpha(0.3f);
+            calBtn.setOnClickListener(v -> toggleSelected(task));
+        } else {
+            calBtn.setOnClickListener(v -> addToCalendar(task));
+        }
         item.addView(calBtn);
 
         ImageView delBtn = icon(R.drawable.ic_trash, 72, mutedC());
         delBtn.setPadding(16, 16, 16, 16);
-        delBtn.setOnClickListener(v -> showMessageDialog(t("delete"),
+        if (selectMode) {
+            delBtn.setAlpha(0.3f);
+            delBtn.setOnClickListener(v -> toggleSelected(task));
+        } else delBtn.setOnClickListener(v -> showMessageDialog(t("delete"),
                 t("deleteask") + "\n" + task.title, t("delete"), () -> {
+                    cancelReminder(task);
+                    deleteCalendarEvent(task);
                     tasks.remove(task);
                     save();
                     refreshList();
@@ -2300,16 +2924,52 @@ public class MainActivity extends Activity {
     private void setTaskDone(Task task, boolean checked) {
         if (task.done == checked) { refreshList(); return; }
         task.done = checked;
-        if (checked && task.repeat > 0 && task.due > 0) {
+        if (checked) {
+            cancelReminder(task);
+            deleteCalendarEvent(task);
+        } else {
+            scheduleReminder(task);
+            syncCalendarEvent(task);
+        }
+        if (checked && task.repeat > 0 && task.due > 0 && !task.spawnedNext) {
+            // Exactly one next occurrence per completed instance.
+            // Mark first so un-complete + re-complete never re-spawns,
+            // and skip if an identical incomplete occurrence exists.
+            task.spawnedNext = true;
             Calendar c = Calendar.getInstance();
             c.setTimeInMillis(task.due);
             if (task.repeat == 1) c.add(Calendar.DAY_OF_YEAR, 1);
             else if (task.repeat == 2) c.add(Calendar.WEEK_OF_YEAR, 1);
             else c.add(Calendar.MONTH, 1);
-            Task next = new Task(task.title, task.cat, task.pri,
-                    c.getTimeInMillis(), false, task.repeat);
-            tasks.add(0, next);
-            scheduleReminder(next);
+            long nextDue = c.getTimeInMillis();
+            boolean exists = false;
+            for (Task other : tasks) {
+                if (other != task && !other.done
+                        && other.repeat == task.repeat
+                        && other.due == nextDue
+                        && other.title.equals(task.title)) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                Task next = new Task(task.title, task.cat, task.pri,
+                        nextDue, false, task.repeat);
+                next.id = nextTaskId();
+                next.location = task.location;
+                next.customCat = task.customCat;
+                next.syncCal = task.syncCal;
+                next.syncAlarm = task.syncAlarm;
+                // Insert right after the completed instance, NOT at the
+                // top: at the top the identical-looking next copy landed
+                // under the user's finger and repeated taps chain-
+                // completed future copies (12/26, 12/27, ... pile-up).
+                int idx = tasks.indexOf(task);
+                tasks.add(idx >= 0 ? idx + 1 : tasks.size(), next);
+                scheduleReminder(next);
+                syncSystemClockAlarm(next); // genuinely new occurrence
+                syncCalendarEvent(next);
+            }
         }
         save();
         refreshList();
@@ -2374,6 +3034,7 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (selectMode) return false; // no swipe while selecting
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX();
@@ -2444,6 +3105,8 @@ public class MainActivity extends Activity {
                         foreground.animate().translationX(-getWidth())
                                 .setDuration(160)
                                 .withEndAction(() -> {
+                                    cancelReminder(task);
+                                    deleteCalendarEvent(task);
                                     tasks.remove(task);
                                     save();
                                     refreshList();
@@ -2523,10 +3186,17 @@ public class MainActivity extends Activity {
             org.json.JSONObject o = new org.json.JSONObject();
             o.put("title", task.title);
             o.put("category", task.cat);
+            o.put("customCategory", task.cat == 5
+                    ? cleanCustomCat(task.customCat) : "");
             o.put("priority", task.pri);
             o.put("due", task.due);
             o.put("done", task.done);
             o.put("repeat", task.repeat);
+            o.put("location", task.location == null ? "" : task.location);
+            o.put("syncCalendar", task.syncCal);
+            o.put("syncAlarm", task.syncAlarm);
+            o.put("clockAlarmDue", task.clockAlarmDue);
+            o.put("spawnedNext", task.spawnedNext);
             arr.put(o);
         }
         root.put("tasks", arr);
@@ -2578,10 +3248,19 @@ public class MainActivity extends Activity {
             showMessageDialog(t("importbackup"),
                     String.format(t("importask"), imported.size(), tasks.size()),
                     t("importbackup"), () -> {
+                        for (Task old : tasks) {
+                            cancelReminder(old);
+                            deleteCalendarEvent(old);
+                        }
                         tasks.clear();
                         tasks.addAll(imported);
+                        ensureTaskIds();
                         save(); // also refreshes the widget
-                        for (Task task : tasks) scheduleReminder(task);
+                        for (Task task : tasks) {
+                            scheduleReminder(task);
+                            syncCalendarEvent(task);
+                        }
+                        save();
                         build();
                         Toast.makeText(this,
                                 String.format(t("importdone"), imported.size()),
@@ -2614,12 +3293,30 @@ public class MainActivity extends Activity {
                 if (o == null) continue;
                 String title = o.optString("title", "").trim();
                 if (title.isEmpty()) continue;
-                out.add(new Task(title,
-                        clamp(o.optInt("category", o.optInt("cat", 0)), 0, 4),
+                String customCat = cleanCustomCat(
+                        o.optString("customCategory", ""));
+                int catIdx = clamp(o.optInt("category", o.optInt("cat", 0)), 0, 5);
+                if (!customCat.isEmpty()) catIdx = 5;
+                else if (catIdx == 5) catIdx = 4; // custom without a name
+                Task bt = new Task(title, catIdx,
                         clamp(o.optInt("priority", o.optInt("pri", 1)), 0, 2),
                         Math.max(0L, o.optLong("due", 0L)),
                         o.optBoolean("done", false),
-                        clamp(o.optInt("repeat", 0), 0, 3)));
+                        clamp(o.optInt("repeat", 0), 0, 3));
+                // Old backups have no location: optString defaults to "".
+                bt.location = o.optString("location", "").trim();
+                bt.customCat = customCat;
+                // Old backups have no sync flags: default ON.
+                bt.syncCal = o.optBoolean("syncCalendar", true);
+                bt.syncAlarm = o.optBoolean("syncAlarm", true);
+                // Import never writes system alarms; keep marker so a
+                // later edit of the same due time does not duplicate.
+                bt.clockAlarmDue = Math.max(0L, o.optLong("clockAlarmDue", 0L));
+                // Old backups: a completed repeating task already
+                // spawned its next occurrence when it was completed.
+                bt.spawnedNext = o.optBoolean("spawnedNext",
+                        bt.done && bt.repeat > 0);
+                out.add(bt);
             }
             return out;
         } catch (Exception e) {
@@ -2631,12 +3328,26 @@ public class MainActivity extends Activity {
     private void save() {
         StringBuilder sb = new StringBuilder();
         for (Task task : tasks) {
+            // Fields 7-14 appended in v3.0.1 (id, location, calEventId,
+            // customCat, syncCal, syncAlarm, clockAlarmDue, spawnedNext);
+            // older parsers read the first six and ignore the rest.
             sb.append(esc(task.title)).append('\u0001')
                     .append(task.cat).append('\u0001')
                     .append(task.pri).append('\u0001')
                     .append(task.due).append('\u0001')
                     .append(task.done ? 1 : 0).append('\u0001')
-                    .append(task.repeat).append('\n');
+                    .append(task.repeat).append('\u0001')
+                    .append(task.id).append('\u0001')
+                    .append(esc(task.location == null ? "" : task.location))
+                    .append('\u0001')
+                    .append(task.calEventId).append('\u0001')
+                    .append(esc(task.cat == 5
+                            ? cleanCustomCat(task.customCat) : ""))
+                    .append('\u0001').append(task.syncCal ? 1 : 0)
+                    .append('\u0001').append(task.syncAlarm ? 1 : 0)
+                    .append('\u0001').append(task.clockAlarmDue)
+                    .append('\u0001').append(task.spawnedNext ? 1 : 0)
+                    .append('\n');
         }
         prefs().edit().putString("data3", sb.toString()).apply();
         TodayTasksWidget.updateAll(this);
@@ -2656,14 +3367,39 @@ public class MainActivity extends Activity {
         for (String line : data.split("\n")) {
             if (line.trim().isEmpty()) continue;
             String[] p = line.split("\u0001", -1);
-            if (p.length < 6) continue; // old lines had a 7th field, ignored
+            if (p.length < 6) continue; // pre-v3.0.1 lines have 6 fields
             try {
-                tasks.add(new Task(unesc(p[0]),
-                        clamp(Integer.parseInt(p[1]), 0, 4),
+                Task task = new Task(unesc(p[0]),
+                        clamp(Integer.parseInt(p[1]), 0, 5),
                         clamp(Integer.parseInt(p[2]), 0, 2),
                         Long.parseLong(p[3]),
                         "1".equals(p[4]),
-                        clamp(Integer.parseInt(p[5]), 0, 3)));
+                        clamp(Integer.parseInt(p[5]), 0, 3));
+                if (p.length > 6) {
+                    try { task.id = Long.parseLong(p[6]); }
+                    catch (NumberFormatException ignored) { task.id = 0; }
+                }
+                if (p.length > 7) task.location = unesc(p[7]);
+                if (p.length > 8) {
+                    try { task.calEventId = Long.parseLong(p[8]); }
+                    catch (NumberFormatException ignored) { task.calEventId = 0; }
+                }
+                if (p.length > 9) task.customCat = cleanCustomCat(unesc(p[9]));
+                // Absent flags (old records) default ON.
+                if (p.length > 10) task.syncCal = !"0".equals(p[10]);
+                if (p.length > 11) task.syncAlarm = !"0".equals(p[11]);
+                if (p.length > 12) {
+                    try { task.clockAlarmDue = Long.parseLong(p[12]); }
+                    catch (NumberFormatException ignored) { task.clockAlarmDue = 0; }
+                }
+                if (p.length > 13) task.spawnedNext = "1".equals(p[13]);
+                else if (task.done && task.repeat > 0) {
+                    // Old record: completed repeating tasks already
+                    // spawned when completed; never spawn again.
+                    task.spawnedNext = true;
+                }
+                if (task.cat == 5 && task.customCat.isEmpty()) task.cat = 4;
+                tasks.add(task);
             } catch (NumberFormatException ignored) {
                 // skip a corrupted line instead of crashing
             }
@@ -2672,24 +3408,66 @@ public class MainActivity extends Activity {
 
     private int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
-    // ---------- reminder notification ----------
+    // ---------- reminder notification / per-task sync switches ----------
+    // No global sync switches (removed from Settings): each task carries
+    // its own syncCal / syncAlarm flags, set in the add/edit dialog.
+
+    private long nextTaskId() {
+        long id = prefs().getLong("nextTaskId", 1L);
+        prefs().edit().putLong("nextTaskId", id + 1).apply();
+        return id;
+    }
+
+    /** Give every task a unique stable id (old data / imports have none). */
+    private void ensureTaskIds() {
+        java.util.HashSet<Long> seen = new java.util.HashSet<>();
+        for (Task task : tasks) {
+            if (task.id <= 0 || seen.contains(task.id)) task.id = nextTaskId();
+            seen.add(task.id);
+            if (task.location == null) task.location = "";
+        }
+    }
+
     private void scheduleReminder(Task task) {
-        if (task.done || task.due <= System.currentTimeMillis()) return;
-        Intent intent = new Intent(this, ReminderReceiver.class);
-        intent.putExtra("title", task.title);
-        int req = (int) (task.due / 1000) ^ task.title.hashCode();
-        PendingIntent pi = PendingIntent.getBroadcast(this, req, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
-        if (am == null) return;
+        // Every incomplete task gets a persistent 24h shade
+        // notification, even with both sync switches off; the
+        // syncAlarm flag only gates the due-moment alert alarm.
+        ReminderScheduler.schedule(this, task.id, task.title,
+                task.location, task.due, task.done, task.syncAlarm);
+    }
+
+    private void cancelReminder(Task task) {
+        ReminderScheduler.cancel(this, task.id, task.title, task.due);
+    }
+
+    /**
+     * 同步鬧鐘 also writes a REAL alarm into the system Clock app
+     * (title = task name), on top of the app notification.
+     * System alarms are time-of-day only and cannot be deleted by us,
+     * so: only send when the due moment is within the next 24h (the
+     * clock alarm then matches the intended occurrence; a past
+     * time-of-day would roll to tomorrow), and only once per due
+     * value per task (clockAlarmDue marker) so title-only edits,
+     * app opens, boots and imports never duplicate alarms.
+     * Called only from create / edit / repeat-next-occurrence.
+     */
+    private void syncSystemClockAlarm(Task task) {
+        if (!task.syncAlarm || task.done || task.due <= 0) return;
+        if (task.clockAlarmDue == task.due) return; // already written
+        long now = System.currentTimeMillis();
+        if (task.due <= now || task.due > now + 24L * 60 * 60 * 1000) return;
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(task.due);
+        Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, c.get(Calendar.HOUR_OF_DAY))
+                .putExtra(AlarmClock.EXTRA_MINUTES, c.get(Calendar.MINUTE))
+                .putExtra(AlarmClock.EXTRA_MESSAGE, task.title)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
         try {
-            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, task.due, pi);
-            } else {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, task.due, pi);
-            }
-        } catch (SecurityException e) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, task.due, pi);
+            startActivity(intent);
+            task.clockAlarmDue = task.due;
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, t("clockfail"), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2799,20 +3577,45 @@ public class MainActivity extends Activity {
             ContentValues cv = new ContentValues();
             cv.put(CalendarContract.Events.CALENDAR_ID, calId);
             cv.put(CalendarContract.Events.TITLE, task.title);
-            cv.put(CalendarContract.Events.DESCRIPTION, cats()[task.cat] + " \u00b7 Tasks");
+            cv.put(CalendarContract.Events.DESCRIPTION, catName(task) + " \u00b7 Tasks");
+            cv.put(CalendarContract.Events.EVENT_LOCATION,
+                    task.location == null ? "" : task.location);
             cv.put(CalendarContract.Events.DTSTART, begin);
             cv.put(CalendarContract.Events.DTEND, begin + 3600000L);
             cv.put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().getID());
             cv.put(CalendarContract.Events.HAS_ALARM, 1);
-            Uri uri = getContentResolver().insert(CalendarContract.Events.CONTENT_URI, cv);
-            if (uri == null) return -1;
-            long eventId = Long.parseLong(uri.getLastPathSegment());
-            ContentValues rv = new ContentValues();
-            rv.put(CalendarContract.Reminders.EVENT_ID, eventId);
-            rv.put(CalendarContract.Reminders.MINUTES, 10);
-            rv.put(CalendarContract.Reminders.METHOD,
-                    CalendarContract.Reminders.METHOD_ALERT);
-            getContentResolver().insert(CalendarContract.Reminders.CONTENT_URI, rv);
+            // Dedup: a task remembers its synced event id, so editing
+            // updates that event instead of piling up duplicates.
+            long eventId = task.calEventId;
+            if (eventId > 0) {
+                int rows = getContentResolver().update(
+                        android.content.ContentUris.withAppendedId(
+                                CalendarContract.Events.CONTENT_URI, eventId),
+                        cv, null, null);
+                if (rows <= 0) eventId = 0; // event was deleted outside
+            }
+            if (eventId <= 0) {
+                Uri uri = getContentResolver().insert(CalendarContract.Events.CONTENT_URI, cv);
+                if (uri == null) return -1;
+                eventId = Long.parseLong(uri.getLastPathSegment());
+                task.calEventId = eventId;
+            }
+            // Ensure the 10-minute reminder exists exactly once.
+            boolean hasReminder = false;
+            Cursor rc = getContentResolver().query(
+                    CalendarContract.Reminders.CONTENT_URI,
+                    new String[]{CalendarContract.Reminders._ID},
+                    CalendarContract.Reminders.EVENT_ID + "=?",
+                    new String[]{String.valueOf(eventId)}, null);
+            if (rc != null) { hasReminder = rc.moveToFirst(); rc.close(); }
+            if (!hasReminder) {
+                ContentValues rv = new ContentValues();
+                rv.put(CalendarContract.Reminders.EVENT_ID, eventId);
+                rv.put(CalendarContract.Reminders.MINUTES, 10);
+                rv.put(CalendarContract.Reminders.METHOD,
+                        CalendarContract.Reminders.METHOD_ALERT);
+                getContentResolver().insert(CalendarContract.Reminders.CONTENT_URI, rv);
+            }
             return 1;
         } catch (SecurityException e) {
             return 0;
@@ -2822,6 +3625,8 @@ public class MainActivity extends Activity {
     }
 
     private void addToCalendar(Task task) {
+        task.syncCal = true; // explicit tap opts this task in
+        save();
         String[] nameOut = {""};
         int result = addToCalendarSilent(task, nameOut);
         if (result == 1) {
@@ -2832,6 +3637,25 @@ public class MainActivity extends Activity {
         } else {
             Toast.makeText(this, t("calfail"), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Auto calendar sync (no toast): only future, unfinished tasks. */
+    private void syncCalendarEvent(Task task) {
+        if (!task.syncCal) return;
+        if (task.done || task.due <= System.currentTimeMillis()) return;
+        addToCalendarSilent(task, new String[]{""});
+    }
+
+    /** Remove the synced calendar event when its task goes away. */
+    private void deleteCalendarEvent(Task task) {
+        if (task.calEventId <= 0) return;
+        try {
+            getContentResolver().delete(
+                    android.content.ContentUris.withAppendedId(
+                            CalendarContract.Events.CONTENT_URI, task.calEventId),
+                    null, null);
+        } catch (Exception ignored) { }
+        task.calEventId = 0;
     }
 
     // ---------- settings tab: shown in the main screen via the bottom menu ----------
@@ -2887,6 +3711,14 @@ public class MainActivity extends Activity {
         page.addView(card2, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 28, 0, 0));
         settingRow(card2, R.drawable.ic_grid, t("addwidget"), "", v -> addHomeWidget());
+        // Notification troubleshooting (v3.0.1): ONE row in this
+        // block opening its own page (direct system jumps plus
+        // per-system tutorials), instead of two separate rows.
+        // Second in this block, per user direction.
+        notifHelpStatusView = settingRow(card2, R.drawable.ic_bell, t("notifhelp"),
+                t(notificationsEnabled() && batteryUnrestricted()
+                        ? "stateon" : "stateoff"),
+                v -> notifHelpPage());
         settingRow(card2, R.drawable.ic_upload, t("exportbackup"), t("backupdetail"), v -> startExportBackup());
         settingRow(card2, R.drawable.ic_download, t("importbackup"), t("backupdetail"), v -> startImportBackup());
         settingRow(card2, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
@@ -2902,6 +3734,203 @@ public class MainActivity extends Activity {
         } else {
             page.setAlpha(1f);
         }
+        // Settings just shown: status must match the system right now.
+        refreshNotifStatus();
+    }
+
+    /**
+     * Notification troubleshooting page (v3.0.1): the two direct
+     * system jumps （開啟通知 / 開啟後台運行） with live status, plus
+     * step-by-step guides for the major Android skins.
+     */
+    private void notifHelpPage() {
+        final Dialog dlg = fullPageDialog();
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(64, 56, 64, 48);
+        page.setBackground(pageBgDrawable());
+
+        TextView title = tv(t("notifhelp"), 26, textC(), true);
+        title.setGravity(Gravity.CENTER);
+        page.addView(title);
+        TextView intro = tv(t("notifpageintro"), 15, mutedC(), false);
+        intro.setLineSpacing(0, 1.35f);
+        intro.setPadding(0, 20, 0, 24);
+        page.addView(intro);
+
+        // Direct jumps with current status.
+        LinearLayout jumpCard = new LinearLayout(this);
+        jumpCard.setOrientation(LinearLayout.VERTICAL);
+        jumpCard.setBackground(glassCard(32));
+        jumpCard.setPadding(12, 12, 12, 12);
+        page.addView(jumpCard, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        notifOpenStatusView = settingRow(jumpCard, R.drawable.ic_bell, t("notifopen"),
+                t(notificationsEnabled() ? "stateon" : "stateoff"),
+                v -> openNotificationSettings());
+        bgOpenStatusView = settingRow(jumpCard, R.drawable.ic_update, t("bgopen"),
+                t(batteryUnrestricted() ? "stateon" : "stateoff"),
+                v -> openBackgroundSettings());
+
+        // Per-system tutorials.
+        String[][] guides = {
+                {"tutxiaomi", "tutxiaomibody"},
+                {"tutvivo", "tutvivobody"},
+                {"tutoppo", "tutoppobody"},
+                {"tutsamsung", "tutsamsungbody"},
+                {"tuthuawei", "tuthuaweibody"},
+                {"tutpixel", "tutpixelbody"},
+        };
+        for (String[] g : guides) {
+            LinearLayout guideCard = new LinearLayout(this);
+            guideCard.setOrientation(LinearLayout.VERTICAL);
+            guideCard.setBackground(glassCard(32));
+            guideCard.setPadding(36, 28, 36, 28);
+            TextView guideTitle = tv(t(g[0]), 17, textC(), true);
+            guideCard.addView(guideTitle);
+            TextView guideBody = tv(t(g[1]), 15, mutedC(), false);
+            guideBody.setLineSpacing(0, 1.4f);
+            guideBody.setPadding(0, 14, 0, 0);
+            guideCard.addView(guideBody);
+            page.addView(guideCard, margins(
+                    lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 0),
+                    0, 24, 0, 0));
+        }
+
+        Button backBtn = pageButton(t("back"), true);
+        backBtn.setOnClickListener(v -> dlg.dismiss());
+        page.addView(backBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 32, 0, 0));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(Color.TRANSPARENT);
+        sv.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        dlg.setContentView(sv);
+        applySystemInsets(sv);
+        dlg.setOnDismissListener(d -> {
+            notifOpenStatusView = null;
+            bgOpenStatusView = null;
+            refreshNotifStatus();
+        });
+        dlg.show();
+        refreshNotifStatus();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(pageBgDrawable());
+        }
+    }
+
+    /**
+     * Re-read live notification + battery status and update the
+     * existing status labels in place (no rows are rebuilt, so
+     * nothing duplicates). Called on resume (returning from system
+     * settings), after a permission result, and when the settings /
+     * troubleshooting pages are shown.
+     */
+    private void refreshNotifStatus() {
+        boolean notif = notificationsEnabled();
+        boolean bg = batteryUnrestricted();
+        if (notifHelpStatusView != null) {
+            notifHelpStatusView.setText(t(notif && bg ? "stateon" : "stateoff"));
+        }
+        if (notifOpenStatusView != null) {
+            notifOpenStatusView.setText(t(notif ? "stateon" : "stateoff"));
+        }
+        if (bgOpenStatusView != null) {
+            bgOpenStatusView.setText(t(bg ? "stateon" : "stateoff"));
+        }
+    }
+
+    /** Are notifications currently allowed for this app? */
+    private boolean notificationsEnabled() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= 24) {
+                android.app.NotificationManager nm = (android.app.NotificationManager)
+                        getSystemService(NOTIFICATION_SERVICE);
+                if (nm == null || !nm.areNotificationsEnabled()) return false;
+                // Channel switched off in system settings also counts
+                // as notifications off, even if the app toggle is on.
+                if (Build.VERSION.SDK_INT >= 26) {
+                    android.app.NotificationChannel ch =
+                            nm.getNotificationChannel("tasks");
+                    if (ch != null && ch.getImportance()
+                            == android.app.NotificationManager.IMPORTANCE_NONE) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        } catch (Exception ignored) { }
+        return true;
+    }
+
+    /** Is the app exempt from battery optimization (background OK)? */
+    private boolean batteryUnrestricted() {
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                android.os.PowerManager pm = (android.os.PowerManager)
+                        getSystemService(POWER_SERVICE);
+                return pm != null
+                        && pm.isIgnoringBatteryOptimizations(getPackageName());
+            }
+        } catch (Exception ignored) { }
+        return true;
+    }
+
+    private void openAppDetailsSettings() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, t("settingfail"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Jump to this app's system notification settings page. */
+    private void openNotificationSettings() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                startActivity(i);
+                return;
+            }
+        } catch (Exception ignored) { }
+        openAppDetailsSettings();
+    }
+
+    /**
+     * Jump to battery settings so the app can keep running in the
+     * background. OEM autostart pages (Xiaomi/vivo/iQOO) have no
+     * standard intent, so app details is the fallback there.
+     */
+    private void openBackgroundSettings() {
+        try {
+            if (Build.VERSION.SDK_INT >= 23 && !batteryUnrestricted()) {
+                Intent i = new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 23) {
+                startActivity(new Intent(
+                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                return;
+            }
+        } catch (Exception ignored) { }
+        openAppDetailsSettings();
     }
 
     /**
@@ -2954,7 +3983,7 @@ public class MainActivity extends Activity {
     }
 
     /** One tappable settings row: label on the left, detail + chevron on the right. */
-    private void settingRow(LinearLayout parent, int iconRes, String label, String detail,
+    private TextView settingRow(LinearLayout parent, int iconRes, String label, String detail,
                             View.OnClickListener action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2971,15 +4000,17 @@ public class MainActivity extends Activity {
         rowLabel.setPadding(28, 0, 0, 0);
         row.addView(rowLabel,
                 lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView detailView = null;
         if (detail != null && !detail.isEmpty()) {
-            TextView d = tv(detail, 15, mutedC(), false);
-            d.setPadding(16, 0, 8, 0);
-            row.addView(d);
+            detailView = tv(detail, 15, mutedC(), false);
+            detailView.setPadding(16, 0, 8, 0);
+            row.addView(detailView);
         }
         row.addView(icon(R.drawable.ic_chevron_right, 52, mutedC()));
         // Connected group: hairline gaps between rows (M3 Expressive).
         parent.addView(row, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 3, 0, 3));
+        return detailView;
     }
 
 
