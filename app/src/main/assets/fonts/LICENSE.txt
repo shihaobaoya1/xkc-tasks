@@ -1,0 +1,8 @@
+Font Awesome 4.7.0 by Dave Gandy - https://fontawesome.io
+Icons in onboarding use the Font Awesome icon font
+(fontawesome-webfont.ttf).
+Font license: SIL OFL 1.1
+(http://scripts.sil.org/OFL)
+CSS/LESS/SCSS code license: MIT License
+Documentation license: CC BY 3.0
+Brand icons are trademarks of their respective owners.

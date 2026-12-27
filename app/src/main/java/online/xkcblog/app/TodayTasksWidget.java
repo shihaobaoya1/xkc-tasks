@@ -164,7 +164,8 @@ public class TodayTasksWidget extends AppWidgetProvider {
             try {
                 long due = Long.parseLong(p[3]);
                 boolean done = "1".equals(p[4]);
-                if (done || due < start || due >= end) continue;
+                boolean trashed = p.length > 14 && !"0".equals(p[14]); // field 15 = trashedAt (v3.0.2)
+                if (done || trashed || due < start || due >= end) continue;
                 Row r = new Row();
                 r.title = unesc(p[0]);
                 r.due = due;

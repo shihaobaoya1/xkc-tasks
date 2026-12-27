@@ -1,0 +1,4 @@
+v3.0.2
+• Added startup setup animation
+• Added trash bin: deleted tasks can be restored
+• Added checklist items under a task

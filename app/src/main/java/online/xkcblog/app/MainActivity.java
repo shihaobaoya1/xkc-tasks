@@ -23,6 +23,12 @@ import android.graphics.Typeface;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.LinearGradient;
+import android.graphics.RadialGradient;
+import android.os.Handler;
+import android.media.MediaPlayer;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -37,6 +43,7 @@ import android.provider.Settings;
 import androidx.core.content.FileProvider;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
@@ -107,14 +114,22 @@ public class MainActivity extends Activity {
         boolean syncAlarm = true; // per-task: phone alarm notification + system clock alarm
         long clockAlarmDue;   // due millis last written to system Clock app, 0 = never
         boolean spawnedNext;  // repeating: next occurrence already created (no re-spawn)
+        long trashedAt;       // >0 = in trash bin since this millis (v3.0.2)
+        final ArrayList<CheckItem> checklist = new ArrayList<>(); // sub-items (v3.0.2)
         Task(String title, int cat, int pri, long due, boolean done, int repeat) {
             this.title = title; this.cat = cat; this.pri = pri; this.due = due;
             this.done = done; this.repeat = repeat;
         }
     }
 
+    static class CheckItem {
+        String text; boolean done;
+        CheckItem(String text, boolean done) { this.text = text; this.done = done; }
+    }
+
     private final ArrayList<Task> tasks = new ArrayList<>();
     private boolean dark = false;
+    private WelcomeAnimView welcomeAnim;
     private int darkMode = 0; // 0 = follow system, 1 = light, 2 = dark
     private int selectedTab = 0;
     private int prevTab = 0; // tab we came from, for the sliding pill
@@ -210,8 +225,8 @@ public class MainActivity extends Activity {
         put("save", "儲存", "保存", "Save", "保存", "저장", "Guardar");
         put("cancel", "取消", "取消", "Cancel", "キャンセル", "취소", "Cancelar");
         put("delete", "刪除", "删除", "Delete", "削除", "삭제", "Eliminar");
-        put("deleteask", "確定刪除這件任務？", "确定删除这件任务？", "Delete this task?",
-                "このタスクを削除しますか？", "이 작업을 삭제할까요?", "¿Eliminar esta tarea?");
+        put("deleteask", "把這件任務移到垃圾桶？", "把这件任务移到垃圾桶？", "Move this task to trash?",
+                "このタスクをゴミ箱に移動しますか？", "이 작업을 휴지통으로 이동할까요?", "¿Mover esta tarea a la papelera?");
         put("addedcal", "已加入「%s」日曆，提前10分鐘通知", "已加入「%s」日历，提前10分钟通知",
                 "Added to calendar \"%s\", reminder 10 min before", "カレンダー「%s」に追加、10分前に通知",
                 "캘린더 \"%s\"에 추가, 10분 전 알림", "Añadido al calendario \"%s\", aviso 10 min antes");
@@ -273,9 +288,9 @@ public class MainActivity extends Activity {
         put("selectedcount", "已選 %d 件", "已选 %d 件", "%d selected", "%d 件選択中", "%d개 선택됨", "%d seleccionadas");
         put("batchcomplete", "完成所選", "完成所选", "Complete selected", "選択を完了", "선택 완료", "Completar");
         put("batchuncomplete", "取消完成", "取消完成", "Uncomplete", "完了を取り消す", "완료 취소", "Descompletar");
-        put("batchdeleteask", "確定刪除所選的 %d 件任務？", "确定删除所选的 %d 件任务？",
-                "Delete the %d selected tasks?", "選択した %d 件を削除しますか？",
-                "선택한 %d개를 삭제할까요?", "¿Eliminar las %d tareas seleccionadas?");
+        put("batchdeleteask", "把所選的 %d 件任務移到垃圾桶？", "把所选的 %d 件任务移到垃圾桶？",
+                "Move the %d selected tasks to trash?", "選択した %d 件をゴミ箱に移動しますか？",
+                "선택한 %d개를 휴지통으로 이동할까요?", "¿Mover las %d tareas seleccionadas a la papelera?");
         put("batchcategory", "修改分類", "修改分类", "Change category", "カテゴリ変更", "분류 변경", "Cambiar categoría");
         put("back", "返回", "返回", "Back", "戻る", "뒤로", "Volver");
         put("notifpageintro",
@@ -380,12 +395,12 @@ public class MainActivity extends Activity {
                 "オープンソースのオフラインTodoアプリ\nデータは端末内のみ",
                 "오픈소스 오프라인 할 일 앱\n데이터는 휴대폰에만 저장",
                 "App de tareas sin conexión y de código abierto.\nLos datos quedan en tu teléfono.");
-        put("version", "版本 v3.0.1", "版本 v3.0.1", "Version v3.0.1", "バージョン v3.0.1", "버전 v3.0.1", "Versión v3.0.1");
+        put("version", "版本 v", "版本 v", "Version v", "バージョン v", "버전 v", "Versión v");
         put("previewbadge", "預覽版", "预览版", "Preview",
                 "プレビュー版", "미리보기", "Vista previa");
         put("author", "作者：XIAO KE CHEN", "作者：XIAO KE CHEN", "Author: XIAO KE CHEN",
                 "作者：XIAO KE CHEN", "제작자: XIAO KE CHEN", "Autor: XIAO KE CHEN");
-        put("contact", "聯絡作者", "联系作者", "Contact", "連絡先", "연락처", "Contacto");
+        put("contact", "聯絡主要小可辰開發工程師", "联系主要小可辰开发工程师", "Contact lead developer \u5c0f\u53ef\u8fb0", "\u5c0f\u53ef\u8fb0\uff08主任開発者\uff09への連絡", "수석 개발자 \u5c0f\u53ef\u8fb0 연락처", "Contactar al desarrollador principal \u5c0f\u53ef\u8fb0");
         put("discordserver", "Discord 服務器", "Discord 服务器", "Discord server", "Discord サーバー", "Discord 서버", "Servidor de Discord");
         put("telegramgroup", "Telegram 交流群", "Telegram 交流群", "Telegram group", "Telegram グループ", "Telegram 그룹", "Grupo de Telegram");
         put("privacy", "隱私權政策", "隐私政策", "Privacy Policy", "プライバシーポリシー", "개인정보 처리방침", "Política de privacidad");
@@ -418,6 +433,12 @@ public class MainActivity extends Activity {
         put("prev", "上一頁", "上一页", "Back", "戻る", "이전", "Atrás");
         put("next", "下一步", "下一步", "Next", "次へ", "다음", "Siguiente");
         put("start", "開始使用", "开始使用", "Get started", "はじめる", "시작하기", "Empezar");
+        put("obslogan", "XKC TASKS 已煥然一新", "XKC TASKS 已焕然一新", "XKC TASKS, refreshed",
+                "XKC TASKSが新しくなりました", "새로워진 XKC TASKS", "XKC TASKS, renovado");
+        put("obline2", "已煥然一新", "已焕然一新", "refreshed",
+                "新しくなりました", "새로워졌어요", "renovado");
+        put("obwelcome", "歡迎使用 XKC TASKS", "欢迎使用 XKC TASKS", "Welcome to XKC TASKS",
+                "XKC TASKSへようこそ", "XKC TASKS에 오신 것을 환영합니다", "Bienvenido a XKC TASKS");
         put("ob0t", "設定您的語言", "设置您的语言", "Set your language", "言語を設定", "언어 설정", "Configura tu idioma");
         put("ob0b", "選擇介面語言，之後隨時可在設定裡切換。",
                 "选择界面语言，之后随时可在设置里切换。",
@@ -516,12 +537,12 @@ public class MainActivity extends Activity {
         put("changelog", "更新日誌", "更新日志", "Changelog", "更新履歴",
                 "변경 기록", "Registro de cambios");
         put("changelogbody",
-                "v3.0.1\n• 修復了一些已知問題\n• 修復了一些通知問題\n• 新增同步鬧鐘與日曆\n• 新增地點\n• 分類支持自定義\n\nv3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體與彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面帶細膩顆粒質感，底欄與 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就是你手機的語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名，新增「夜霧藍」主題風格；深淺模式可跟隨系統，小工具即時跟隨深淺切換\n\nv2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
-                "v3.0.1\n• 修复了一些已知问题\n• 修复了一些通知问题\n• 新增同步闹钟与日历\n• 新增地点\n• 分类支持自定义\n\nv3.0.0\n• 全面换上 Material 3 Expressive：跟随系统配色、大圆角形状、强调字体与弹簧动画\n• 液态玻璃升级颗粒版：玻璃面带细腻颗粒质感，底栏与 + 按钮一样可以拖、可以弹\n• 默认语言跟随系统，第一次打开就是你手机的语言\n• 移除 AI 提问功能，App 更轻、更专注，数据一样只存手机本地\n• 支持 Android 17，设置页图标放大、深浅模式改名，新增「夜雾蓝」主题风格；深浅模式可跟随系统，小组件即时跟随深浅切换\n\nv2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
-                "v3.0.1\n• Fixed some known issues\n• Fixed some notification issues\n• Added alarm and calendar sync\n• Added location\n• Custom categories supported\n\nv3.0.0\n• Material 3 Expressive throughout: dynamic colour, larger expressive shapes, emphasized type and spring motion\n• Granular liquid glass: a fine, faint grain texture (clear glass, not frosted acrylic) over every glass surface; the bottom bar and + button still drag and spring\n• Language follows your system by default on first launch\n• AI Ask removed: lighter and more focused, data still stays on your phone\n• Android 17 support; larger Settings icons, a clearer dark / light mode label, a new Night mist blue theme, dark/light following the system, and a widget that follows dark/light instantly\n\nv2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
-                "v3.0.1\n• 既知の問題をいくつか修正\n• 通知の問題をいくつか修正\n• アラームとカレンダーの同期を追加\n• 場所を追加\n• カテゴリのカスタムに対応\n\nv3.0.0\n• Material 3 Expressive 全面採用：ダイナミックカラー、大きな形状、強調タイポグラフィ、スプリングモーション\n• 粒状リキッドグラス：ガラス面に細かな粒感、下部バーと＋ボタンはドラッグと弾みそのまま\n• 初回起動時の言語はシステム言語に追従\n• AI質問を削除：軽く、集中できるアプリに。データは端末内のみ\n• Android 17 対応。設定アイコンを拡大し、ダーク／ライト表示を分かりやすく\n\nv2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
-                "v3.0.1\n• 알려진 문제 몇 가지 수정\n• 알림 문제 몇 가지 수정\n• 알람 및 캘린더 동기화 추가\n• 장소 추가\n• 사용자 지정 분류 지원\n\nv3.0.0\n• Material 3 Expressive 전면 적용: 동적 색상, 큰 도형, 강조 타이포그래피, 스프링 모션\n• 입자 리퀴드 글래스: 유리 표면에 고운 입자 질감, 하단 바와 + 버튼의 드래그와 탄성은 그대로\n• 첫 실행 언어는 시스템 언어를 따릅니다\n• AI 질문 제거: 더 가볍고 집중된 앱, 데이터는 휴대폰에만 저장\n• Android 17 지원, 설정 아이콘 확대와 다크/라이트 모드 이름 개선\n\nv2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
-                "v3.0.1\n• Corregidos algunos problemas conocidos\n• Corregidos algunos problemas de notificaciones\n• Añadida sincronización de alarma y calendario\n• Añadido lugar\n• Categorías personalizadas compatibles\n\nv3.0.0\n• Material 3 Expressive en toda la app: color dinámico, formas más grandes, tipografía enfatizada y movimiento con muelles\n• Cristal líquido granular: textura fina de grano sobre cada superficie de cristal\n• El idioma sigue al sistema por defecto en el primer inicio\n• Preguntar a la IA eliminado: más ligera y centrada, los datos siguen en tu teléfono\n• Compatible con Android 17; iconos de Ajustes más grandes y modo oscuro / claro más claro\n\nv2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
+                "v3.0.2\n• 新增啟動配置動畫\n• 新增垃圾桶：刪除先移到垃圾桶，可還原\n• 新增清單項目：任務下可列清單打勾\n\nv3.0.1\n• 修復了一些已知問題\n• 修復了一些通知問題\n• 新增同步鬧鐘與日曆\n• 新增地點\n• 分類支持自定義\n\nv3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體與彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面帶細膩顆粒質感，底欄與 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就是你手機的語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名，新增「夜霧藍」主題風格；深淺模式可跟隨系統，小工具即時跟隨深淺切換\n\nv2.5.0\n• 全 App 液態玻璃：更透的玻璃面、邊緣折射高光與浮動膠囊底欄，深色模式一樣可讀\n\nv2.4.0\n• 修復了一些已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇（奶油黃／藍／綠／紫／粉／青），選完即時套用\n• 設定新增「添加桌面小工具」：先彈說明再一鍵加到桌面，桌面沒跳出系統確認時有手動添加步驟\n• 「檢查更新」與「重新看新手教學」移入關於頁（設定 → 關於 Tasks），在關於頁內直接檢查，不閃跳\n• 全 App 毛玻璃效果：半透明卡片、漸層背景與柔光色塊，深色模式一樣可讀\n• AI 提問可解析日期：跟 AI 說「明天9點開會」「下週三期末考」「1/14選課」，會建立任務、提醒並加入本機日曆（+ 按鈕不解析，不影響手動新增）\n• 發布改用 release 打包（非除錯版），簽名沿用同一把鑰匙，可直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 任務可以左右滑：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可以匯出／匯入 JSON 備份（唔包 API Key）\n• 任務可左右滑動：右滑完成／取消完成，左滑刪除\n• 新增桌面小工具，顯示今日任務\n• 設定可匯出／匯入 JSON 備份（不含 API Key）\n• 設定頁頂部揮動 logo 動畫改為靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 切換語言平滑淡入淡出，不再閃屏\n• 加入日曆優先本機／系統日曆，不再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增，任務直接顯示\n• 時鐘縮小；語言/主題改圓角主題彈窗\n• 所有彈窗統一圓角主題 UI（刪除/統計/更新/下載進度/API Key/日期時間選擇）\n• 修復深色模式編輯彈窗變白、日曆檢視文字看不清\n• 刪除本地自然語言日期解析，新增任務改用選日期與膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定裡切換\n• 首頁大字顯示星期、日期與時間，隨語言與主題\n• 關於頁 logo 放大；移除設定裡重複的 API Key 列\n• 修復語言按鈕文字對齊；修復 Android 15+/17 貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 預覽版（最新預覽版），正式版之後陸續發布\n• 關於頁最下面新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標，每個選項都有圖標\n• 底部菜單切換圖標彈簧變形動畫\n\nv1.1.2\n• 修復點「下載並安裝」閃退、後台沒下載\n• 下載顯示進度，失敗會顯示原因\n\nv1.1.1\n• 設定改底部菜單分頁，揮動 SVG\n• 新增 App 內檢查更新與更新日誌\n• 修復關於頁大空白\n\nv1.0.0\n• 首版發布",
+                "v3.0.2\n• 新增启动配置动画\n• 新增垃圾桶：删除先移到垃圾桶，可还原\n• 新增清单项目：任务下可列清单打勾\n\nv3.0.1\n• 修复了一些已知问题\n• 修复了一些通知问题\n• 新增同步闹钟与日历\n• 新增地点\n• 分类支持自定义\n\nv3.0.0\n• 全面换上 Material 3 Expressive：跟随系统配色、大圆角形状、强调字体与弹簧动画\n• 液态玻璃升级颗粒版：玻璃面带细腻颗粒质感，底栏与 + 按钮一样可以拖、可以弹\n• 默认语言跟随系统，第一次打开就是你手机的语言\n• 移除 AI 提问功能，App 更轻、更专注，数据一样只存手机本地\n• 支持 Android 17，设置页图标放大、深浅模式改名，新增「夜雾蓝」主题风格；深浅模式可跟随系统，小组件即时跟随深浅切换\n\nv2.5.0\n• 全 App 液态玻璃：更透的玻璃面、边缘折射高光与浮动胶囊底栏，深色模式一样可读\n\nv2.4.0\n• 修复了一些已知问题\n\nv2.3.0\n• 开屏向导新增主题风格选择（奶油黄／蓝／绿／紫／粉／青），选完即时套用\n• 设置新增「添加桌面小组件」：先弹说明再一键加到桌面，桌面没跳出系统确认时有手动添加步骤\n• 「检查更新」和「重新看新手教学」移至关于页（设置 → 关于 Tasks）\n• 全 App 毛玻璃效果：半透明卡片、渐层背景与柔光色块，深色模式一样可读\n• AI 提问可解析日期：跟 AI 说「明天9点开会」「下周三期末考」「1/14选课」，会创建任务、提醒并加入本机日历（+ 按钮不解析，不影响手动新增）\n• 发布改用 release 打包（非调试版），签名沿用同一把钥匙，可直接覆盖升级\n• 取消子任务功能\n\nv2.2.0\n• 全新 App 图标：蓝色清单勾勾，关于页 logo 同步换新\n• 任务可左右滑动：右滑完成／取消完成，左滑删除\n• 新增桌面小工具，显示今日任务\n• 设置可导出／导入 JSON 备份（不含 API Key）\n• 设置页顶部挥动 logo 动画改为静态新 logo；关于页新增 GitHub 链接\n• AI 提问历史记录本地保存，重开还在，可清空\n• 切换语言平滑淡入淡出，不再闪屏\n• 加入日历优先本机／系统日历，不再默认 Google 账户日历\n\nv2.1.0\n• 首页删除新增待办区，改右下角 + 按钮弹窗新增，任务直接显示\n• 时钟缩小；语言/主题改圆角主题弹窗\n• 所有弹窗统一圆角主题 UI（删除/统计/更新/下载进度/API Key/日期时间选择）\n• 修复深色模式编辑弹窗变白、日历视图文字看不清\n• 删除本地自然语言日期解析，新增任务改用选日期与胶囊选择；保留 AI 提问\n\nv2.0.0 正式版\n• 正式版发布，预览时代结束\n• 新增粤语，七大语言，语言选项加国旗\n• 新增主题风格（奶油黄／蓝／绿／紫／粉／青），设置里切换\n• 首页大字显示星期、日期与时间，随语言与主题\n• 关于页 logo 放大；移除设置里重复的 API Key 列\n• 修复语言按钮文字对齐；修复 Android 15+/17 贴顶部太近（NeKo 回报）\n\nv1.1.4 (build)\n• 预览版（最新预览版），正式版之后陆续发布\n• 关于页最下面新增 X、Discord、Telegram 联系链接\n• 图标调大为中等尺寸\n\nv1.1.3\n• 所有图标换成 morphicons 线条图标，每个选项都有图标\n• 底部菜单切换图标弹簧变形动画\n\nv1.1.2\n• 修复点「下载并安装」闪退、后台没下载\n• 下载显示进度，失败会显示原因\n\nv1.1.1\n• 设置改底部菜单分页，挥动 SVG\n• 新增 App 内检查更新与更新日志\n• 修复关于页大空白\n\nv1.0.0\n• 首版发布",
+                "v3.0.2\n• Added startup setup animation\n• Added trash bin: deleted tasks can be restored\n• Added checklist items under a task\n\nv3.0.1\n• Fixed some known issues\n• Fixed some notification issues\n• Added alarm and calendar sync\n• Added location\n• Custom categories supported\n\nv3.0.0\n• Material 3 Expressive throughout: dynamic colour, larger expressive shapes, emphasized type and spring motion\n• Granular liquid glass: a fine, faint grain texture (clear glass, not frosted acrylic) over every glass surface; the bottom bar and + button still drag and spring\n• Language follows your system by default on first launch\n• AI Ask removed: lighter and more focused, data still stays on your phone\n• Android 17 support; larger Settings icons, a clearer dark / light mode label, a new Night mist blue theme, dark/light following the system, and a widget that follows dark/light instantly\n\nv2.5.0\n• Liquid glass across the app: clearer glass surfaces, refractive edge highlights and a floating capsule bottom bar, readable in dark mode\n\nv2.4.0\n• Fixed some known issues\n\nv2.3.0\n• Onboarding now asks for a theme style (cream / blue / green / purple / pink / teal), applied instantly\n• Settings now has \u201cAdd home-screen widget\u201d: explains first, then pins today's-tasks widget in one tap (manual steps if the launcher shows no system confirmation)\n• “Check for updates” and “Replay tutorial” moved into About (Settings → About Tasks); checking happens inside About with no flashing\n• Frosted-glass look across the app: translucent cards, gradient background and soft colour blobs, readable in dark mode\n• AI Ask parses dates: say \u201ctomorrow 9am meeting\u201d and it creates the task, sets a reminder and adds it to the local calendar (the + button does not parse)\n• Releases are now release builds (not debuggable), signed with the same key so upgrades install over the old version\n• Subtasks removed\n\nv2.2.0\n• New app icon: blue checklist with checkmarks; About logo updated to match\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Waving logo at the top of Settings replaced with the static new logo; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no screen flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Home add-form removed: floating + button opens add dialog, tasks shown first\n• Smaller clock; rounded themed language/theme pickers\n• All dialogs unified in rounded themed UI (delete / stats / update / download progress / API key / date & time picker)\n• Fixed white edit dialog and unreadable calendar text in dark theme\n• Removed local natural-language date parsing; pick date/category in the add dialog. AI Ask kept\n\nv2.0.0\n• First stable release; the preview era ends\n• Cantonese added: 7 languages, flags on language options\n• Theme styles (cream / blue / green / purple / pink / teal) in Settings\n• Big weekday, date and time on the home screen, following language and theme\n• Bigger About logo; removed duplicate API Key row in Settings\n• Fixed language button alignment and edge-to-edge top spacing (reported by NeKo)\n\nv1.1.4 (build)\n• Preview (latest preview); stable releases will follow\n• X, Discord and Telegram contact links at the bottom of the About page\n• Icons enlarged to medium size\n\nv1.1.3\n• All icons replaced with morphicons-style line icons, every option has an icon\n• Bottom menu icon spring morph animation\n\nv1.1.2\n• Fixed crash / no download when tapping Download & install\n• Download progress; errors are shown\n\nv1.1.1\n• Settings bottom-menu tab, waving SVG\n• In-app update check and changelog\n• Fixed About page blank area\n\nv1.0.0\n• First release",
+                "v3.0.2\n• 起動セットアップアニメーションを追加\n• ゴミ箱を追加：削除したタスクを復元可能\n• タスク下のチェックリスト項目を追加\n\nv3.0.1\n• 既知の問題をいくつか修正\n• 通知の問題をいくつか修正\n• アラームとカレンダーの同期を追加\n• 場所を追加\n• カテゴリのカスタムに対応\n\nv3.0.0\n• Material 3 Expressive 全面採用：ダイナミックカラー、大きな形状、強調タイポグラフィ、スプリングモーション\n• 粒状リキッドグラス：ガラス面に細かな粒感、下部バーと＋ボタンはドラッグと弾みそのまま\n• 初回起動時の言語はシステム言語に追従\n• AI質問を削除：軽く、集中できるアプリに。データは端末内のみ\n• Android 17 対応。設定アイコンを拡大し、ダーク／ライト表示を分かりやすく\n\nv2.5.0\n• アプリ全体にリキッドグラス：より透明なガラス面、縁の屈折ハイライト、浮遊カプセル型ボトムバー。ダークモードでも読みやすく\n\nv2.4.0\n• 既知の問題をいくつか修正しました\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 正式版リリース\n• 広東語追加、7言語、国旗付き\n• テーマスタイル追加\n• ホームに曜日・日付・時刻を大きく表示\n• 概要ロゴ拡大、設定の重複APIキー行を削除\n• 言語ボタン整列と上部余白を修正\n\nv1.1.4 (build)\n• プレビュー版（最新プレビュー）。正式版は順次公開予定\n• 概要ページ最下部に X・Discord・Telegram リンク追加\n• アイコンを中サイズに拡大\n\nv1.1.3\n• 全アイコンを morphicons 風ラインアイコンに、全項目にアイコン\n• 下部メニューのスプリング変形アニメーション\n\nv1.1.2\n• ダウンロード時のクラッシュを修正\n• 進捗表示とエラー表示\n\nv1.1.1\n• 設定タブ、SVGアニメーション\n• アプリ内更新確認\n\nv1.0.0\n• 初版",
+                "v3.0.2\n• 시작 설정 애니메이션 추가\n• 휴지통 추가: 삭제한 작업 복원 가능\n• 작업 아래 체크리스트 항목 추가\n\nv3.0.1\n• 알려진 문제 몇 가지 수정\n• 알림 문제 몇 가지 수정\n• 알람 및 캘린더 동기화 추가\n• 장소 추가\n• 사용자 지정 분류 지원\n\nv3.0.0\n• Material 3 Expressive 전면 적용: 동적 색상, 큰 도형, 강조 타이포그래피, 스프링 모션\n• 입자 리퀴드 글래스: 유리 표면에 고운 입자 질감, 하단 바와 + 버튼의 드래그와 탄성은 그대로\n• 첫 실행 언어는 시스템 언어를 따릅니다\n• AI 질문 제거: 더 가볍고 집중된 앱, 데이터는 휴대폰에만 저장\n• Android 17 지원, 설정 아이콘 확대와 다크/라이트 모드 이름 개선\n\nv2.5.0\n• 앱 전체 리퀴드 글래스: 더 투명한 유리 표면, 가장자리 굴절 하이라이트와 떠 있는 캡슐형 하단 바, 다크 모드에서도 읽기 쉽게\n\nv2.4.0\n• 알려진 문제 몇 가지를 수정했습니다\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• 정식 버전 출시\n• 광둥어 추가, 7개 언어, 국기 표시\n• 테마 스타일 추가\n• 홈에 요일·날짜·시간 크게 표시\n• 정보 로고 확대, 설정의 중복 API 키 행 제거\n• 언어 버튼 정렬과 상단 여백 수정\n\nv1.1.4 (build)\n• 미리보기(최신 미리보기), 정식 버전은 이후 순차 출시\n• 정보 페이지 맨 아래 X·Discord·Telegram 링크 추가\n• 아이콘을 중간 크기로 확대\n\nv1.1.3\n• 모든 아이콘 morphicons 스타일, 모든 항목에 아이콘\n• 하단 메뉴 스프링 변형 애니메이션\n\nv1.1.2\n• 다운로드 시 충돌 수정\n• 진행률 및 오류 표시\n\nv1.1.1\n• 설정 탭, SVG 애니메이션\n• 앱 내 업데이트 확인\n\nv1.0.0\n• 첫 출시",
+                "v3.0.2\n• Añadida animación de configuración inicial\n• Papelera: las tareas eliminadas se pueden restaurar\n• Elementos de lista bajo una tarea\n\nv3.0.1\n• Corregidos algunos problemas conocidos\n• Corregidos algunos problemas de notificaciones\n• Añadida sincronización de alarma y calendario\n• Añadido lugar\n• Categorías personalizadas compatibles\n\nv3.0.0\n• Material 3 Expressive en toda la app: color dinámico, formas más grandes, tipografía enfatizada y movimiento con muelles\n• Cristal líquido granular: textura fina de grano sobre cada superficie de cristal\n• El idioma sigue al sistema por defecto en el primer inicio\n• Preguntar a la IA eliminado: más ligera y centrada, los datos siguen en tu teléfono\n• Compatible con Android 17; iconos de Ajustes más grandes y modo oscuro / claro más claro\n\nv2.5.0\n• Cristal líquido en toda la app: superficies más transparentes, brillos de refracción en los bordes y barra inferior flotante en cápsula, legible en modo oscuro\n\nv2.4.0\n• Corregidos algunos problemas conocidos\n\nv2.3.0\n• Onboarding theme style picker, applied instantly\n• Settings: add the home-screen widget in one tap (manual steps if the launcher does not support pinning)\n• Check for updates and Replay tutorial moved into About (Settings → About Tasks), no flashing\n• Frosted-glass look across the app, readable in dark mode\n• AI Ask parses dates and creates tasks with reminders and local-calendar events\n• Release builds (not debuggable), same signing key for upgrades\n• Subtasks removed\n\nv2.2.0\n• New app icon (blue checklist); About logo updated\n• Swipe tasks: right to complete/undo, left to delete\n• Home-screen widget showing tasks due today\n• Export/import JSON backup in Settings (API keys excluded)\n• Static new logo at the top of Settings; GitHub link added to About\n• AI Ask history saved on this phone, kept on reopen, can be cleared\n• Language switching crossfades smoothly, no flash\n• Add to calendar prefers the local/system calendar, not a Google account calendar\n\nv2.1.0\n• Floating + add button, smaller clock, dark dialog/calendar fix\n• All dialogs use rounded themed UI\n\nv2.0.0\n• Primera versión estable\n• Cantonés añadido: 7 idiomas con banderas\n• Estilos de tema en Ajustes\n• Día, fecha y hora en grande en el inicio\n• Logo de Acerca de más grande; fila API Key duplicada eliminada\n• Alineación de idioma y margen superior corregidos\n\nv1.1.4 (build)\n• Vista previa (última vista previa); las versiones estables llegarán después\n• Enlaces de X, Discord y Telegram al final de Acerca de\n• Iconos ampliados a tamaño mediano\n\nv1.1.3\n• Todos los iconos estilo morphicons, cada opción con icono\n• Animación elástica en el menú inferior\n\nv1.1.2\n• Corregido el cierre al descargar\n• Progreso y errores visibles\n\nv1.1.1\n• Pestaña de ajustes, SVG animado\n• Actualización en la app\n\nv1.0.0\n• Primera versión");
         put("themeopt", "主題風格", "主题风格", "Theme style", "テーマ", "테마 스타일", "Estilo de tema");
         put("theme0", "奶油黃", "奶油黄", "Cream yellow", "クリームイエロー", "크림 옐로", "Amarillo crema");
         put("theme1", "藍色", "蓝色", "Blue", "ブルー", "블루", "Azul");
@@ -535,6 +556,20 @@ public class MainActivity extends Activity {
         put("swipecomplete", "完成", "完成", "Done", "完了", "완료", "Hecho");
         put("swipeuncomplete", "取消完成", "取消完成", "Undo done", "未完了に戻す", "완료 취소", "Deshacer");
         put("taskdeleted", "已刪除任務", "已删除任务", "Task deleted", "タスクを削除しました", "작업이 삭제되었습니다", "Tarea eliminada");
+        put("trash", "垃圾桶", "垃圾桶", "Trash", "ゴミ箱", "휴지통", "Papelera");
+        put("trashempty", "垃圾桶是空的", "垃圾桶是空的", "Trash is empty", "ゴミ箱は空です", "휴지통이 비어 있습니다", "La papelera está vacía");
+        put("trashintro", "刪除的任務先放在這裡，30 天後自動永久刪除。", "删除的任务先放在这里，30 天后自动永久删除。", "Deleted tasks stay here and are permanently removed after 30 days.", "削除したタスクはここに置かれ、30日後に完全に削除されます。", "삭제한 작업은 여기에 보관되며 30일 후 영구 삭제됩니다.", "Las tareas eliminadas se quedan aquí y se borran para siempre tras 30 días.");
+        put("restore", "還原", "还原", "Restore", "復元", "복원", "Restaurar");
+        put("permdelete", "永久刪除", "永久删除", "Delete forever", "完全に削除", "영구 삭제", "Eliminar para siempre");
+        put("permdeleteask", "確定永久刪除這件任務？無法還原。", "确定永久删除这件任务？无法还原。", "Permanently delete this task? This cannot be undone.", "このタスクを完全に削除しますか？元に戻せません。", "이 작업을 영구 삭제할까요? 되돌릴 수 없습니다.", "¿Eliminar esta tarea para siempre? No se puede deshacer.");
+        put("emptytrash", "清空垃圾桶", "清空垃圾桶", "Empty trash", "ゴミ箱を空にする", "휴지통 비우기", "Vaciar papelera");
+        put("emptytrashask", "確定永久刪除垃圾桶裡的 %d 件任務？", "确定永久删除垃圾桶里的 %d 件任务？", "Permanently delete all %d tasks in trash?", "ゴミ箱の %d 件を完全に削除しますか？", "휴지통의 작업 %d개를 영구 삭제할까요?", "¿Eliminar para siempre las %d tareas de la papelera?");
+        put("movedtotrash", "已移到垃圾桶", "已移到垃圾桶", "Moved to trash", "ゴミ箱に移動しました", "휴지통으로 이동했습니다", "Movida a la papelera");
+        put("restored", "已還原任務", "已还原任务", "Task restored", "タスクを復元しました", "작업을 복원했습니다", "Tarea restaurada");
+        put("checklist", "清單項目", "清单项目", "Checklist", "チェックリスト", "체크리스트", "Lista");
+        put("checklisthint", "新增清單項目", "新增清单项目", "Add a checklist item", "チェックリスト項目を追加", "체크리스트 항목 추가", "Añade un elemento de la lista");
+        put("additem", "加入", "加入", "Add", "追加", "추가", "Añadir");
+        put("checklistprogress", "清單 %d/%d", "清单 %d/%d", "Checklist %d/%d", "チェック %d/%d", "체크 %d/%d", "Lista %d/%d");
         put("exportbackup", "匯出備份", "导出备份", "Export backup", "バックアップを書き出す", "백업 내보내기", "Exportar copia");
         put("importbackup", "匯入備份", "导入备份", "Import backup", "バックアップを読み込む", "백업 가져오기", "Importar copia");
         put("backupdetail", "JSON", "JSON", "JSON", "JSON", "JSON", "JSON");
@@ -704,10 +739,10 @@ public class MainActivity extends Activity {
         YUE.put("darkon", "已開啟");
         YUE.put("darkoff", "已關閉");
         YUE.put("aboutbody", "開源離線待辦 App\n資料存手機本地\n支援日曆提醒同桌面小工具");
-        YUE.put("version", "版本 v3.0.1");
+        YUE.put("version", "版本 v");
         YUE.put("previewbadge", "預覽版");
         YUE.put("author", "作者：XIAO KE CHEN");
-        YUE.put("contact", "聯絡作者");
+        YUE.put("contact", "聯絡主要小可辰開發工程師");
         YUE.put("discordserver", "Discord 服務器");
         YUE.put("telegramgroup", "Telegram 交流群");
         YUE.put("privacy", "私隱政策");
@@ -722,6 +757,9 @@ public class MainActivity extends Activity {
         YUE.put("prev", "上一頁");
         YUE.put("next", "下一步");
         YUE.put("start", "開始使用");
+        YUE.put("obslogan", "XKC TASKS 煥然一新啦");
+        YUE.put("obline2", "煥然一新啦");
+        YUE.put("obwelcome", "歡迎使用 XKC TASKS");
         YUE.put("ob0t", "設定你嘅語言");
         YUE.put("ob0b", "揀介面語言，之後隨時可以喺設定入面切換。");
         YUE.put("obthemet", "揀主題風格");
@@ -757,7 +795,7 @@ public class MainActivity extends Activity {
         YUE.put("downloadfail", "下載更新失敗：%s");
         YUE.put("installfail", "開唔到安裝畫面：%s");
         YUE.put("changelog", "更新日誌");
-        YUE.put("changelogbody", "v3.0.1\n• 修復咗一啲已知問題\n• 修復咗一啲通知問題\n• 新增同步鬧鐘同日曆\n• 新增地點\n• 分類支援自定義\n\nv3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體同彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面有細膩顆粒質感，底欄同 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就係你手機嘅語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名\n\nv2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
+        YUE.put("changelogbody", "v3.0.2\n• 新增啟動配置動畫\n\nv3.0.1\n• 修復咗一啲已知問題\n• 修復咗一啲通知問題\n• 新增同步鬧鐘同日曆\n• 新增地點\n• 分類支援自定義\n\nv3.0.0\n• 全面換上 Material 3 Expressive：跟隨系統配色、大圓角形狀、強調字體同彈簧動畫\n• 液態玻璃升級顆粒版：玻璃面有細膩顆粒質感，底欄同 + 按鈕一樣可以拖、可以彈\n• 預設語言跟隨系統，第一次打開就係你手機嘅語言\n• 移除 AI 提問功能，App 更輕、更專注，資料一樣只存手機本地\n• 支援 Android 17，設定頁圖標放大、深淺模式改名\n\nv2.5.0\n• 全 App 液態玻璃：更透嘅玻璃面、邊緣折射高光同浮動膠囊底欄，深色模式一樣睇得清\n\nv2.4.0\n• 修復咗一啲已知問題\n\nv2.3.0\n• 開屏嚮導新增主題風格選擇，揀完即時套用\n• 設定新增「加桌面小工具」：先彈說明再一撳加到桌面，桌面冇跳出系統確認時有手動步驟\n• 「檢查更新」同「重新睇新手教學」搬入關於頁（設定 → 關於 Tasks），喺關於頁入面直接檢查，唔閃跳\n• 全 App 毛玻璃效果，深色模式一樣睇得清\n• AI 提問識解析日期：講「聽日9點開會」就會建立任務、提醒同加入本機日曆\n• 發布改用 release 打包，簽名沿用同一把鑰匙，可以直接覆蓋升級\n• 取消子任務功能\n\nv2.2.0\n• 全新 App 圖示：藍色清單勾勾，關於頁 logo 同步換新\n• 設定頁頂部改靜態新 logo；關於頁新增 GitHub 連結\n• AI 提問歷史記錄本地保存，重開還在，可清空\n• 揀語言平滑淡入淡出，唔再閃屏\n• 加入日曆優先本機／系統日曆，唔再預設 Google 帳戶日曆\n\nv2.1.0\n• 首頁刪除新增待辦區，改右下角 + 按鈕彈窗新增\n• 時鐘縮小；修復深色模式編輯彈窗變白、日曆檢視文字睇唔清\n• 所有彈窗統一圓角主題 UI\n• 刪除本地自然語言日期解析，新增任務改用揀日期同膠囊選擇；保留 AI 提問\n\nv2.0.0 正式版\n• 正式版發布，預覽時代結束\n• 新增粵語，七大語言，語言選項加國旗\n• 新增主題風格（奶油黃／藍／綠／紫／粉／青），設定入面切換\n• 首頁大字顯示星期、日期同時間，跟語言同主題\n• 關於頁 logo 放大；移除設定入面重複嘅 API Key 列\n• 修復語言按鈕文字對齊；修復貼頂部太近（NeKo 回報）\n\nv1.1.4 (build)\n• 最後一次預覽版\n• 關於頁新增 X、Discord、Telegram 聯絡連結\n• 圖標調大為中等尺寸\n\nv1.1.3\n• 所有圖標換成 morphicons 線條圖標\n\nv1.1.2\n• 修復下載閃退\n\nv1.1.1\n• 設定改底部菜單分頁，新增檢查更新\n\nv1.0.0\n• 首版發布");
         YUE.put("themeopt", "主題風格");
         YUE.put("theme0", "奶油黃");
         YUE.put("theme1", "藍色");
@@ -771,6 +809,16 @@ public class MainActivity extends Activity {
         YUE.put("swipecomplete", "完成");
         YUE.put("swipeuncomplete", "取消完成");
         YUE.put("taskdeleted", "已刪除任務");
+        YUE.put("trash", "垃圾桶");
+        YUE.put("trashempty", "垃圾桶係空嘅");
+        YUE.put("trashintro", "刪咗嘅任務先放喺呢度，30 日後自動永久刪除。");
+        YUE.put("restore", "還原"); YUE.put("permdelete", "永久刪除");
+        YUE.put("permdeleteask", "確定永久刪除呢件任務？冇得還原。");
+        YUE.put("emptytrash", "清空垃圾桶");
+        YUE.put("emptytrashask", "確定永久刪除垃圾桶入面嘅 %d 件任務？");
+        YUE.put("movedtotrash", "已移到垃圾桶"); YUE.put("restored", "已還原任務");
+        YUE.put("checklist", "清單項目"); YUE.put("checklisthint", "新增清單項目");
+        YUE.put("additem", "加入"); YUE.put("checklistprogress", "清單 %d/%d");
         YUE.put("exportbackup", "匯出備份");
         YUE.put("importbackup", "匯入備份");
         YUE.put("backupdetail", "JSON");
@@ -1094,6 +1142,52 @@ public class MainActivity extends Activity {
         v.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         return v;
     }
+    // Font Awesome 4.7.0 icon font (assets/fonts, SIL OFL 1.1;
+    // see assets/fonts/LICENSE.txt). Onboarding icons use FA
+    // glyphs instead of self-drawn shapes.
+    private Typeface faTypeface;
+    private Typeface fa() {
+        if (faTypeface == null) {
+            try {
+                faTypeface = Typeface.createFromAsset(getAssets(),
+                        "fonts/fontawesome-webfont.ttf");
+            } catch (Exception e) {
+                faTypeface = Typeface.DEFAULT;
+            }
+        }
+        return faTypeface;
+    }
+    private void compoundFa(TextView v, String glyph, int color) {
+        int size = dp(20);
+        Bitmap bmp = Bitmap.createBitmap(size, size,
+                Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTypeface(fa());
+        paint.setColor(color);
+        paint.setTextSize(dp(17));
+        paint.setTextAlign(Paint.Align.CENTER);
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        c.drawText(glyph, size / 2f,
+                size / 2f - (fm.ascent + fm.descent) / 2f, paint);
+        Drawable d = new android.graphics.drawable.BitmapDrawable(
+                getResources(), bmp);
+        d.setBounds(0, 0, size, size);
+        v.setCompoundDrawables(d, null, null, null);
+        v.setCompoundDrawablePadding(dp(8));
+        if (v instanceof Button) {
+            v.setGravity(Gravity.CENTER);
+            v.post(() -> {
+                if (v.getWidth() <= 0) return;
+                float textW = v.getPaint().measureText(
+                        v.getText() == null ? "" : v.getText().toString());
+                int groupW = size + dp(8) + (int) Math.ceil(textW);
+                int pad = Math.max(dp(14), (v.getWidth() - groupW) / 2);
+                v.setPadding(pad, v.getPaddingTop(), pad,
+                        v.getPaddingBottom());
+            });
+        }
+    }
     private void compoundIcon(TextView v, int res, int color) {
         Drawable d = getDrawable(res);
         if (d == null) return;
@@ -1377,6 +1471,7 @@ public class MainActivity extends Activity {
         }
         load();
         ensureTaskIds();
+        purgeOldTrash();
         save();
         // Re-arm every future reminder under the stable per-task
         // identity; this also cancels v3.0.0-era legacy alarms.
@@ -1413,8 +1508,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (welcomeAnim != null) welcomeAnim.setRunning(false);
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (welcomeAnim != null && welcomeAnim.getVisibility() == View.VISIBLE
+                && welcomeAnim.isAttachedToWindow()) welcomeAnim.setRunning(true);
         // Follow-system: if the phone switched dark/light while we
         // were away, repaint at once instead of staying stale.
         if (darkMode == 0 && resolveDark() != dark) {
@@ -1689,11 +1792,72 @@ public class MainActivity extends Activity {
         calBtn.setPadding(34, 20, 34, 20);
         compoundIcon(calBtn, R.drawable.ic_calendar, accentOnGlass());
         pressable(calBtn);
-        LinearLayout.LayoutParams calLp = lp(
+        // Calendar toggle + small dynamic trash-bin icon at its
+        // right (user screenshot, red-circled spot): Material trash
+        // icon in a glass circle, count badge, gentle lid-wiggle
+        // pulse while trash is non-empty; tap opens trash page.
+        LinearLayout calRow = new LinearLayout(this);
+        calRow.setOrientation(LinearLayout.HORIZONTAL);
+        calRow.setGravity(Gravity.CENTER_VERTICAL);
+        calRow.addView(calBtn, lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        int trashN = 0;
+        for (Task task : tasks) if (task.trashedAt > 0) trashN++;
+        FrameLayout trashBtn = new FrameLayout(this);
+        trashBtn.setBackground(glassBg(accentSoft(), 999, 0xFF, 0xFF));
+        trashBtn.setContentDescription(t("trash"));
+        trashBtn.setClickable(true);
+        trashBtn.setFocusable(true);
+        pressable(trashBtn);
+        ImageView trashIcon = icon(R.drawable.ic_trash, 64, accentOnGlass());
+        trashIcon.setPadding(14, 14, 14, 14);
+        FrameLayout.LayoutParams trashIconLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0);
-        calLp.gravity = Gravity.START;
-        root.addView(calBtn, margins(calLp, 0, 10, 0, 6));
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        trashIconLp.gravity = Gravity.CENTER;
+        trashBtn.addView(trashIcon, trashIconLp);
+        if (trashN > 0) {
+            TextView badge = tv(String.valueOf(trashN), 11, Color.WHITE, true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(bg(0xFFD93025, 999));
+            badge.setPadding(12, 2, 12, 2);
+            badge.setMinWidth(36);
+            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeLp.gravity = Gravity.TOP | Gravity.END;
+            trashBtn.addView(badge, badgeLp);
+            // Subtle wiggle/pulse loop while non-empty; stops when
+            // the view leaves the window (rebuild / tab switch).
+            final Runnable[] wiggle = new Runnable[1];
+            wiggle[0] = () -> {
+                if (!trashIcon.isAttachedToWindow()) return;
+                trashIcon.animate().rotation(-7f).scaleX(1.06f).scaleY(1.06f)
+                        .setDuration(260)
+                        .withEndAction(() -> {
+                            if (!trashIcon.isAttachedToWindow()) return;
+                            trashIcon.animate().rotation(7f)
+                                    .setDuration(260)
+                                    .withEndAction(() -> {
+                                        if (!trashIcon.isAttachedToWindow()) return;
+                                        trashIcon.animate().rotation(0f)
+                                                .scaleX(1f).scaleY(1f)
+                                                .setDuration(260)
+                                                .withEndAction(() ->
+                                                        trashIcon.postDelayed(
+                                                                wiggle[0], 1600))
+                                                .start();
+                                    }).start();
+                        }).start();
+            };
+            trashIcon.postDelayed(wiggle[0], 600);
+        }
+        trashBtn.setOnClickListener(v -> trashPage());
+        calRow.addView(trashBtn, margins(lp(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 18, 0, 0, 0));
+        root.addView(calRow, margins(lp(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 10, 0, 6));
         // CalendarView colours come from the theme (always light here), so
         // wrap it in a dark/light theme using textC()/mutedC() colours;
         // otherwise month/weekday/date text is unreadable in dark mode.
@@ -1708,7 +1872,7 @@ public class MainActivity extends Activity {
             long end = start + 86400000L;
             StringBuilder sb = new StringBuilder();
             for (Task task : tasks) {
-                if (task.due >= start && task.due < end) {
+                if (task.trashedAt == 0 && task.due >= start && task.due < end) {
                     sb.append(task.done ? "✓ " : "• ").append(task.title).append("\n");
                 }
             }
@@ -1732,7 +1896,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 5; i++) filterList.add(new String[]{"cat" + i, t("cat" + i)});
         // Custom categories that exist on tasks get their own chip.
         for (Task task : tasks) {
-            if (task.cat == 5) {
+            if (task.trashedAt == 0 && task.cat == 5) {
                 String name = cleanCustomCat(task.customCat);
                 if (!name.isEmpty()) {
                     boolean seen = false;
@@ -1946,6 +2110,93 @@ public class MainActivity extends Activity {
         box.addView(syncRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 0));
 
+        // Checklist items (v3.0.2): e.g. shopping list under a
+        // shopping task. Edited on a working copy; saved with task.
+        final ArrayList<CheckItem> checkWork = new ArrayList<>();
+        if (!isNew) {
+            for (CheckItem ci : task.checklist) {
+                checkWork.add(new CheckItem(ci.text, ci.done));
+            }
+        }
+        TextView checkLabel = tv(t("checklist"), 15, textC(), true);
+        box.addView(checkLabel, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 14, 0, 6));
+        final LinearLayout checkBox = new LinearLayout(this);
+        checkBox.setOrientation(LinearLayout.VERTICAL);
+        box.addView(checkBox);
+        final Runnable[] renderCheck = new Runnable[1];
+        renderCheck[0] = () -> {
+            checkBox.removeAllViews();
+            for (final CheckItem ci : checkWork) {
+                LinearLayout crow = new LinearLayout(this);
+                crow.setOrientation(LinearLayout.HORIZONTAL);
+                crow.setGravity(Gravity.CENTER_VERTICAL);
+                CheckBox ccb = new CheckBox(this);
+                ccb.setButtonTintList(ColorStateList.valueOf(
+                        dark ? 0xFFE8EAED : accent()));
+                ccb.setChecked(ci.done);
+                ccb.setOnCheckedChangeListener(
+                        (button, checked) -> ci.done = checked);
+                crow.addView(ccb);
+                final EditText cin = new EditText(this);
+                cin.setText(ci.text);
+                cin.setSingleLine(true);
+                cin.setTextColor(textC());
+                cin.setBackground(glassChip(20));
+                cin.setPadding(22, 10, 22, 10);
+                cin.setMinimumHeight(72);
+                cin.addTextChangedListener(new android.text.TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
+                    @Override public void onTextChanged(CharSequence a, int b, int c, int d) {
+                        ci.text = a.toString();
+                    }
+                    @Override public void afterTextChanged(android.text.Editable a) { }
+                });
+                crow.addView(cin, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                TextView del = tv("✕", 16, mutedC(), true);
+                del.setGravity(Gravity.CENTER);
+                del.setPadding(24, 14, 24, 14);
+                del.setClickable(true);
+                del.setOnClickListener(v -> {
+                    checkWork.remove(ci);
+                    renderCheck[0].run();
+                });
+                crow.addView(del);
+                checkBox.addView(crow, margins(lp(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
+            }
+        };
+        renderCheck[0].run();
+        LinearLayout addRow = new LinearLayout(this);
+        addRow.setOrientation(LinearLayout.HORIZONTAL);
+        addRow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText newItemIn = new EditText(this);
+        newItemIn.setHint(t("checklisthint"));
+        newItemIn.setSingleLine(true);
+        newItemIn.setTextColor(textC());
+        newItemIn.setHintTextColor(mutedC());
+        newItemIn.setBackground(glassChip(20));
+        newItemIn.setPadding(22, 10, 22, 10);
+        newItemIn.setMinimumHeight(72);
+        addRow.addView(newItemIn, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView addItemBtn = tv(t("additem"), 15, accentOnGlass(), true);
+        addItemBtn.setGravity(Gravity.CENTER);
+        addItemBtn.setBackground(glassChip(999));
+        addItemBtn.setPadding(30, 16, 30, 16);
+        addItemBtn.setClickable(true);
+        addItemBtn.setOnClickListener(v -> {
+            String name = newItemIn.getText().toString().trim();
+            if (name.isEmpty()) return;
+            checkWork.add(new CheckItem(name, false));
+            newItemIn.setText("");
+            renderCheck[0].run();
+        });
+        addRow.addView(addItemBtn, margins(lp(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 10, 0, 0, 0));
+        box.addView(addRow);
+
         final Dialog dlg = createStyledDialog(box, 0.9f, true);
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1984,6 +2235,10 @@ public class MainActivity extends Activity {
                 if (nt.cat == 5 && nt.customCat.isEmpty()) nt.cat = 4;
                 nt.syncCal = syncCalState[0];
                 nt.syncAlarm = syncAlarmState[0];
+                for (CheckItem ci : checkWork) {
+                    String cn = ci.text == null ? "" : ci.text.trim();
+                    if (!cn.isEmpty()) nt.checklist.add(new CheckItem(cn, ci.done));
+                }
                 tasks.add(0, nt);
                 save();
                 scheduleReminder(nt);
@@ -2003,6 +2258,11 @@ public class MainActivity extends Activity {
                 task.location = loc;
                 task.syncCal = syncCalState[0];
                 task.syncAlarm = syncAlarmState[0];
+                task.checklist.clear();
+                for (CheckItem ci : checkWork) {
+                    String cn = ci.text == null ? "" : ci.text.trim();
+                    if (!cn.isEmpty()) task.checklist.add(new CheckItem(cn, ci.done));
+                }
                 save();
                 scheduleReminder(task); // shade notice always; sync gates alarm
                 syncSystemClockAlarm(task); // no-op unless due changed / newly on
@@ -2617,14 +2877,16 @@ public class MainActivity extends Activity {
         if (listBox == null) return;
         listBox.removeAllViews();
         long todayStart = startOfToday();
-        int done = 0, dueToday = 0, overdue = 0;
+        int done = 0, dueToday = 0, overdue = 0, active = 0;
         for (Task task : tasks) {
+            if (task.trashedAt > 0) continue;
+            active++;
             if (task.done) done++;
             else if (task.due >= todayStart && task.due < todayStart + 86400000L) dueToday++;
             else if (task.due > 0 && task.due < todayStart) overdue++;
         }
         if (statsLine != null) {
-            statsLine.setText(String.format(t("statsfmt"), tasks.size(), done)
+            statsLine.setText(String.format(t("statsfmt"), active, done)
                     + "\n" + String.format(t("duefmt"), dueToday, overdue));
         }
         ArrayList<Task> visible = visibleTasks();
@@ -2739,11 +3001,7 @@ public class MainActivity extends Activity {
         showMessageDialog(t("delete"),
                 String.format(t("batchdeleteask"), batch.size()),
                 t("delete"), () -> {
-                    for (Task task : batch) {
-                        cancelReminder(task);
-                        deleteCalendarEvent(task);
-                        tasks.remove(task);
-                    }
+                    for (Task task : batch) trashTask(task, false);
                     selectMode = false;
                     selectedTasks.clear();
                     save();
@@ -2791,6 +3049,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean matches(Task task, long todayStart) {
+        if (task.trashedAt > 0) return false; // trash bin only
         if (!query.isEmpty()
                 && !task.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))
                 && !catName(task).toLowerCase(Locale.ROOT)
@@ -2863,7 +3122,36 @@ public class MainActivity extends Activity {
                 + (task.due > 0 ? " · " + t("duelabel") + " " + fmt(task.due) : "")
                 + (task.location != null && !task.location.isEmpty()
                         ? " · 📍" + task.location : "");
+        if (!task.checklist.isEmpty()) {
+            int cdone = 0;
+            for (CheckItem ci : task.checklist) if (ci.done) cdone++;
+            meta += " · " + String.format(t("checklistprogress"),
+                    cdone, task.checklist.size());
+        }
         mid.addView(tv(meta, 14, mutedC(), false));
+        // Checklist items expanded under the task, tap to check off
+        // (e.g. shopping list under a shopping task).
+        for (final CheckItem ci : task.checklist) {
+            LinearLayout crow = new LinearLayout(this);
+            crow.setOrientation(LinearLayout.HORIZONTAL);
+            crow.setGravity(Gravity.CENTER_VERTICAL);
+            CheckBox ccb = new CheckBox(this);
+            ccb.setButtonTintList(ColorStateList.valueOf(
+                    dark ? 0xFFE8EAED : accent()));
+            ccb.setChecked(ci.done);
+            ccb.setEnabled(!selectMode);
+            ccb.setOnCheckedChangeListener((button, checked) -> {
+                ci.done = checked;
+                save();
+                refreshList();
+            });
+            crow.addView(ccb);
+            TextView ct = tv(ci.text, 15, ci.done ? mutedC() : textC(), false);
+            if (ci.done) ct.setPaintFlags(
+                    ct.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            crow.addView(ct, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            mid.addView(crow);
+        }
         mid.setOnClickListener(v -> {
             if (selectMode) toggleSelected(task);
             else editTask(task);
@@ -2909,10 +3197,7 @@ public class MainActivity extends Activity {
             delBtn.setOnClickListener(v -> toggleSelected(task));
         } else delBtn.setOnClickListener(v -> showMessageDialog(t("delete"),
                 t("deleteask") + "\n" + task.title, t("delete"), () -> {
-                    cancelReminder(task);
-                    deleteCalendarEvent(task);
-                    tasks.remove(task);
-                    save();
+                    trashTask(task, true);
                     refreshList();
                 }, t("cancel"), null, true));
         item.addView(delBtn);
@@ -2944,7 +3229,7 @@ public class MainActivity extends Activity {
             long nextDue = c.getTimeInMillis();
             boolean exists = false;
             for (Task other : tasks) {
-                if (other != task && !other.done
+                if (other != task && other.trashedAt == 0 && !other.done
                         && other.repeat == task.repeat
                         && other.due == nextDue
                         && other.title.equals(task.title)) {
@@ -2960,6 +3245,9 @@ public class MainActivity extends Activity {
                 next.customCat = task.customCat;
                 next.syncCal = task.syncCal;
                 next.syncAlarm = task.syncAlarm;
+                for (CheckItem ci : task.checklist) {
+                    next.checklist.add(new CheckItem(ci.text, false));
+                }
                 // Insert right after the completed instance, NOT at the
                 // top: at the top the identical-looking next copy landed
                 // under the user's finger and repeated taps chain-
@@ -3105,13 +3393,10 @@ public class MainActivity extends Activity {
                         foreground.animate().translationX(-getWidth())
                                 .setDuration(160)
                                 .withEndAction(() -> {
-                                    cancelReminder(task);
-                                    deleteCalendarEvent(task);
-                                    tasks.remove(task);
-                                    save();
+                                    trashTask(task, true);
                                     refreshList();
                                     Toast.makeText(MainActivity.this,
-                                            t("taskdeleted"),
+                                            t("movedtotrash"),
                                             Toast.LENGTH_SHORT).show();
                                 })
                                 .start();
@@ -3197,6 +3482,15 @@ public class MainActivity extends Activity {
             o.put("syncAlarm", task.syncAlarm);
             o.put("clockAlarmDue", task.clockAlarmDue);
             o.put("spawnedNext", task.spawnedNext);
+            o.put("trashedAt", task.trashedAt);
+            org.json.JSONArray checks = new org.json.JSONArray();
+            for (CheckItem ci : task.checklist) {
+                org.json.JSONObject co = new org.json.JSONObject();
+                co.put("text", ci.text);
+                co.put("done", ci.done);
+                checks.put(co);
+            }
+            o.put("checklist", checks);
             arr.put(o);
         }
         root.put("tasks", arr);
@@ -3316,12 +3610,205 @@ public class MainActivity extends Activity {
                 // spawned its next occurrence when it was completed.
                 bt.spawnedNext = o.optBoolean("spawnedNext",
                         bt.done && bt.repeat > 0);
+                // Old backups: no trash / checklist fields.
+                bt.trashedAt = Math.max(0L, o.optLong("trashedAt", 0L));
+                org.json.JSONArray checks = o.optJSONArray("checklist");
+                if (checks != null) {
+                    for (int k = 0; k < checks.length(); k++) {
+                        org.json.JSONObject co = checks.optJSONObject(k);
+                        if (co == null) continue;
+                        String ct = co.optString("text", "").trim();
+                        if (!ct.isEmpty()) {
+                            bt.checklist.add(new CheckItem(ct,
+                                    co.optBoolean("done", false)));
+                        }
+                    }
+                }
                 out.add(bt);
             }
             return out;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    // ---------- trash bin + checklist helpers (v3.0.2) ----------
+    /** Checklist field encoding: items joined by \u0002, each
+     *  "1"/"0" + \u0003 + escaped text. Separators stripped from
+     *  item text so user input can never break the record. */
+    private String encodeChecklist(Task task) {
+        StringBuilder sb = new StringBuilder();
+        for (CheckItem ci : task.checklist) {
+            if (sb.length() > 0) sb.append('\u0002');
+            String clean = ci.text == null ? "" : ci.text
+                    .replace("\u0002", " ").replace("\u0003", " ");
+            sb.append(ci.done ? '1' : '0').append('\u0003').append(esc(clean));
+        }
+        return sb.toString();
+    }
+
+    private void decodeChecklist(Task task, String field) {
+        task.checklist.clear();
+        if (field == null || field.isEmpty()) return;
+        for (String part : field.split("\u0002", -1)) {
+            if (part.length() < 3 || part.charAt(1) != '\u0003') continue;
+            String text = unesc(part.substring(2)).trim();
+            if (!text.isEmpty()) {
+                task.checklist.add(new CheckItem(text, part.charAt(0) == '1'));
+            }
+        }
+    }
+
+    /** Delete = move to trash (Edison Wen feedback): notifications,
+     *  alarms and calendar event are cancelled now; restore
+     *  reschedules future ones. */
+    private void trashTask(Task task, boolean persist) {
+        cancelReminder(task);
+        deleteCalendarEvent(task);
+        task.trashedAt = System.currentTimeMillis();
+        if (persist) save();
+    }
+
+    private void restoreTask(Task task) {
+        task.trashedAt = 0;
+        save();
+        scheduleReminder(task);
+        syncSystemClockAlarm(task);
+        syncCalendarEvent(task);
+        save();
+    }
+
+    private void purgeOldTrash() {
+        long cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000;
+        java.util.Iterator<Task> it = tasks.iterator();
+        while (it.hasNext()) {
+            Task task = it.next();
+            if (task.trashedAt > 0 && task.trashedAt < cutoff) {
+                cancelReminder(task);
+                deleteCalendarEvent(task);
+                it.remove();
+            }
+        }
+    }
+
+    /** Trash bin page: restore / permanent delete / empty trash. */
+    private void trashPage() {
+        final Dialog dlg = fullPageDialog();
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(64, 56, 64, 48);
+        page.setBackground(pageBgDrawable());
+        TextView title = tv(t("trash"), 26, textC(), true);
+        title.setGravity(Gravity.CENTER);
+        page.addView(title);
+        TextView intro = tv(t("trashintro"), 15, mutedC(), false);
+        intro.setGravity(Gravity.CENTER);
+        intro.setPadding(0, 16, 0, 24);
+        page.addView(intro);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        page.addView(list);
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            list.removeAllViews();
+            ArrayList<Task> trashed = new ArrayList<>();
+            for (Task task : tasks) if (task.trashedAt > 0) trashed.add(task);
+            java.util.Collections.sort(trashed,
+                    (a, b) -> Long.compare(b.trashedAt, a.trashedAt));
+            if (trashed.isEmpty()) {
+                TextView empty = tv(t("trashempty"), 15, mutedC(), false);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(0, 48, 0, 48);
+                list.addView(empty);
+            }
+            for (final Task task : trashed) {
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setBackground(glassCard(32));
+                card.setPadding(36, 26, 36, 26);
+                card.addView(tv(task.title, 16, textC(), true));
+                String meta = catName(task)
+                        + (task.due > 0 ? " · " + fmt(task.due) : "")
+                        + (task.checklist.isEmpty() ? ""
+                                : " · " + String.format(t("checklistprogress"),
+                                        countCheckDone(task), task.checklist.size()));
+                card.addView(tv(meta, 14, mutedC(), false));
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                Button restore = dialogButton(t("restore"), true);
+                restore.setMinimumHeight(88);
+                restore.setOnClickListener(v -> {
+                    restoreTask(task);
+                    Toast.makeText(this, t("restored"),
+                            Toast.LENGTH_SHORT).show();
+                    render[0].run();
+                    refreshList();
+                });
+                row.addView(restore, margins(lp(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, 10, 0));
+                Button perm = dialogButton(t("permdelete"), true, true);
+                perm.setMinimumHeight(88);
+                perm.setOnClickListener(v -> showMessageDialog(
+                        t("permdelete"),
+                        t("permdeleteask") + "\n" + task.title,
+                        t("permdelete"), () -> {
+                            cancelReminder(task);
+                            deleteCalendarEvent(task);
+                            tasks.remove(task);
+                            save();
+                            render[0].run();
+                        }, t("cancel"), null, true));
+                row.addView(perm, margins(lp(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1), 10, 0, 0, 0));
+                card.addView(row, margins(lp(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 18, 0, 0));
+                list.addView(card, margins(lp(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 16));
+            }
+            if (!trashed.isEmpty()) {
+                Button emptyBtn = pageButton(t("emptytrash"), false);
+                emptyBtn.setOnClickListener(v -> showMessageDialog(
+                        t("emptytrash"),
+                        String.format(t("emptytrashask"), trashed.size()),
+                        t("emptytrash"), () -> {
+                            for (Task task : trashed) {
+                                cancelReminder(task);
+                                deleteCalendarEvent(task);
+                                tasks.remove(task);
+                            }
+                            save();
+                            render[0].run();
+                        }, t("cancel"), null, true));
+                list.addView(emptyBtn);
+            }
+        };
+        render[0].run();
+        Button backBtn = pageButton(t("back"), true);
+        backBtn.setOnClickListener(v -> { dlg.dismiss(); build(); });
+        page.addView(backBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 32, 0, 0));
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(Color.TRANSPARENT);
+        sv.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        dlg.setContentView(sv);
+        applySystemInsets(sv);
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(pageBgDrawable());
+        }
+    }
+
+    private int countCheckDone(Task task) {
+        int n = 0;
+        for (CheckItem ci : task.checklist) if (ci.done) n++;
+        return n;
     }
 
     // ---------- persistence ----------
@@ -3347,6 +3834,8 @@ public class MainActivity extends Activity {
                     .append('\u0001').append(task.syncAlarm ? 1 : 0)
                     .append('\u0001').append(task.clockAlarmDue)
                     .append('\u0001').append(task.spawnedNext ? 1 : 0)
+                    .append('\u0001').append(task.trashedAt)
+                    .append('\u0001').append(encodeChecklist(task))
                     .append('\n');
         }
         prefs().edit().putString("data3", sb.toString()).apply();
@@ -3393,6 +3882,11 @@ public class MainActivity extends Activity {
                     catch (NumberFormatException ignored) { task.clockAlarmDue = 0; }
                 }
                 if (p.length > 13) task.spawnedNext = "1".equals(p[13]);
+                if (p.length > 14) {
+                    try { task.trashedAt = Long.parseLong(p[14]); }
+                    catch (NumberFormatException ignored) { task.trashedAt = 0; }
+                }
+                if (p.length > 15) decodeChecklist(task, p[15]);
                 else if (task.done && task.repeat > 0) {
                     // Old record: completed repeating tasks already
                     // spawned when completed; never spawn again.
@@ -3429,6 +3923,7 @@ public class MainActivity extends Activity {
     }
 
     private void scheduleReminder(Task task) {
+        if (task.trashedAt > 0) { cancelReminder(task); return; }
         // Every incomplete task gets a persistent 24h shade
         // notification, even with both sync switches off; the
         // syncAlarm flag only gates the due-moment alert alarm.
@@ -3452,7 +3947,7 @@ public class MainActivity extends Activity {
      * Called only from create / edit / repeat-next-occurrence.
      */
     private void syncSystemClockAlarm(Task task) {
-        if (!task.syncAlarm || task.done || task.due <= 0) return;
+        if (!task.syncAlarm || task.done || task.trashedAt > 0 || task.due <= 0) return;
         if (task.clockAlarmDue == task.due) return; // already written
         long now = System.currentTimeMillis();
         if (task.due <= now || task.due > now + 24L * 60 * 60 * 1000) return;
@@ -3641,7 +4136,7 @@ public class MainActivity extends Activity {
 
     /** Auto calendar sync (no toast): only future, unfinished tasks. */
     private void syncCalendarEvent(Task task) {
-        if (!task.syncCal) return;
+        if (!task.syncCal || task.trashedAt > 0) return;
         if (task.done || task.due <= System.currentTimeMillis()) return;
         addToCalendarSilent(task, new String[]{""});
     }
@@ -3721,7 +4216,7 @@ public class MainActivity extends Activity {
                 v -> notifHelpPage());
         settingRow(card2, R.drawable.ic_upload, t("exportbackup"), t("backupdetail"), v -> startExportBackup());
         settingRow(card2, R.drawable.ic_download, t("importbackup"), t("backupdetail"), v -> startImportBackup());
-        settingRow(card2, R.drawable.ic_info, t("about"), t("version"), v -> aboutPage());
+        settingRow(card2, R.drawable.ic_info, t("about"), t("version") + currentVersionName(), v -> aboutPage());
 
         if (animateSettingsEntry) {
             animateSettingsEntry = false;
@@ -4295,16 +4790,275 @@ public class MainActivity extends Activity {
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
-    private ImageView logoView() { return logoView(80); } // onboarding: 80dp
-    private ImageView logoView(int sizeDp) {
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_app_logo);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    // Logo drawn in code (blue rounded square, white checklist):
+    // no drawable resource, no tint, no alpha surprises, so it is
+    // fully visible on light, dark and black backgrounds alike.
+    private static final RectF LOGO_BOX = new RectF();
+    private static void drawLogo(Canvas c, float left, float top,
+            float size, int alpha, Paint p) {
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF1C7BDD);
+        p.setAlpha(alpha);
+        LOGO_BOX.set(left, top, left + size, top + size);
+        c.drawRoundRect(LOGO_BOX, size * 0.22f, size * 0.22f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(size * 0.055f);
+        p.setColor(0xFFFFFFFF);
+        p.setAlpha(alpha);
+        for (int i = 0; i < 3; i++) {
+            float y = top + size * (0.32f + i * 0.18f);
+            // check mark
+            c.drawLine(left + size * 0.20f, y,
+                    left + size * 0.28f, y + size * 0.07f, p);
+            c.drawLine(left + size * 0.28f, y + size * 0.07f,
+                    left + size * 0.40f, y - size * 0.08f, p);
+            // list line
+            c.drawLine(left + size * 0.50f, y,
+                    left + size * 0.79f, y, p);
+        }
+        p.setAlpha(255);
+    }
+
+    private class LogoView extends View {
+        private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        LogoView() { super(MainActivity.this); }
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float size = Math.min(getWidth(), getHeight());
+            if (size <= 0) return;
+            drawLogo(c, (getWidth() - size) / 2f,
+                    (getHeight() - size) / 2f, size, 255, logoPaint);
+        }
+    }
+
+    private LogoView logoView() { return logoView(80); }
+    private LogoView logoView(int sizeDp) {
+        LogoView logo = new LogoView();
+        logo.setAlpha(1f);
         int px = dp(sizeDp);
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(px, px);
+        LinearLayout.LayoutParams logoParams =
+                new LinearLayout.LayoutParams(px, px);
         logoParams.gravity = Gravity.CENTER_HORIZONTAL;
         logo.setLayoutParams(logoParams);
         return logo;
+    }
+
+
+    /** Animated page icon (not the logo): a different drawn icon
+     *  per setup page, looping smoothly - globe meridians turn,
+     *  sun rays rotate around a moon, palette dots orbit, the
+     *  plus pulses, the bottom-bar capsule slides, the check
+     *  draws itself. Colourful + ink outline, readable on the
+     *  light and dark gradient alike. */
+    private class AnimatedIconView extends View {
+        private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF();
+        private final Path path = new Path();
+        private final int[] cols = {0xFF2E7CF6, 0xFF7A5CFF,
+                0xFFFF5C8A, 0xFFFF9A4D, 0xFF2EBF8F};
+        private int kind = 1;
+        private boolean darkInk = false;
+        private boolean iconRunning = false;
+        private final Choreographer.FrameCallback iconFrame =
+                new Choreographer.FrameCallback() {
+            @Override public void doFrame(long frameTimeNanos) {
+                if (!iconRunning) return;
+                invalidate();
+                Choreographer.getInstance().postFrameCallback(this);
+            }
+        };
+        AnimatedIconView() {
+            super(MainActivity.this);
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+        void setKind(int k) { if (kind != k) { kind = k; invalidate(); } }
+        void setDarkInk(boolean d) {
+            if (darkInk != d) { darkInk = d; invalidate(); }
+        }
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            iconRunning = true;
+            Choreographer.getInstance().removeFrameCallback(iconFrame);
+            Choreographer.getInstance().postFrameCallback(iconFrame);
+        }
+        @Override protected void onDetachedFromWindow() {
+            iconRunning = false;
+            Choreographer.getInstance().removeFrameCallback(iconFrame);
+            super.onDetachedFromWindow();
+        }
+        @Override protected void onVisibilityChanged(View v, int vis) {
+            super.onVisibilityChanged(v, vis);
+            boolean run = vis == VISIBLE && isAttachedToWindow();
+            if (run && !iconRunning) {
+                iconRunning = true;
+                Choreographer.getInstance().postFrameCallback(iconFrame);
+            } else if (!run) {
+                iconRunning = false;
+                Choreographer.getInstance().removeFrameCallback(iconFrame);
+            }
+        }
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) * 0.34f;
+            float t = (SystemClock.uptimeMillis() % 60000L) / 1000f;
+            int ink = darkInk ? 0xFFF2F6FF : 0xFF1A2433;
+            float lw = Math.max(2.5f, r * 0.09f);
+            ip.setShader(null);
+            ip.setStrokeCap(Paint.Cap.ROUND);
+            ip.setStrokeJoin(Paint.Join.ROUND);
+            float bob = (float) Math.sin(t * 2.2) * r * 0.05f;
+            cy += bob;
+            if (kind == 0) { // globe, meridians turning
+                ip.setStyle(Paint.Style.STROKE);
+                ip.setStrokeWidth(lw);
+                ip.setColor(cols[0]); ip.setAlpha(255);
+                c.drawCircle(cx, cy, r, ip);
+                for (int i = 0; i < 3; i++) {
+                    float ph = (float) Math.cos(t * 1.8 + i * 2.09);
+                    box.set(cx - r * Math.abs(ph), cy - r,
+                            cx + r * Math.abs(ph), cy + r);
+                    ip.setColor(cols[i % cols.length]);
+                    c.drawOval(box, ip);
+                }
+                for (int i = -1; i <= 1; i++) {
+                    float yy = cy + i * r * 0.5f;
+                    float half = (float) Math.sqrt(Math.max(0f,
+                            r * r - (i * r * 0.5f) * (i * r * 0.5f)));
+                    ip.setColor(ink); ip.setAlpha(160);
+                    c.drawLine(cx - half, yy, cx + half, yy, ip);
+                }
+                ip.setAlpha(255);
+            } else if (kind == 1) { // sun rays rotate, moon centre
+                ip.setStyle(Paint.Style.STROKE);
+                ip.setStrokeWidth(lw);
+                for (int i = 0; i < 8; i++) {
+                    double a = t * 0.9 + i * Math.PI / 4;
+                    ip.setColor(cols[i % cols.length]); ip.setAlpha(255);
+                    c.drawLine(cx + (float) Math.cos(a) * r * 0.82f,
+                            cy + (float) Math.sin(a) * r * 0.82f,
+                            cx + (float) Math.cos(a) * r * 1.12f,
+                            cy + (float) Math.sin(a) * r * 1.12f, ip);
+                }
+                ip.setStyle(Paint.Style.FILL);
+                ip.setColor(0xFFFFC94D);
+                c.drawCircle(cx, cy, r * 0.62f, ip);
+                ip.setColor(darkInk ? 0xFF16263F : 0xFFE8F3FF);
+                float off = r * (0.28f + 0.10f
+                        * (float) Math.sin(t * 1.6));
+                c.drawCircle(cx + off, cy - r * 0.14f, r * 0.52f, ip);
+            } else if (kind == 2) { // palette, dots orbit + pulse
+                ip.setStyle(Paint.Style.FILL);
+                ip.setColor(darkInk ? 0x33FFFFFF : 0xE6FFFFFF);
+                c.drawCircle(cx, cy, r, ip);
+                ip.setStyle(Paint.Style.STROKE);
+                ip.setStrokeWidth(lw);
+                ip.setColor(ink); ip.setAlpha(200);
+                c.drawCircle(cx, cy, r, ip);
+                ip.setAlpha(255);
+                ip.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 5; i++) {
+                    double a = t * 1.4 + i * Math.PI * 2 / 5;
+                    float rr = r * 0.58f;
+                    float dr = r * (0.17f + 0.04f
+                            * (float) Math.sin(t * 3 + i * 1.3));
+                    ip.setColor(cols[i]);
+                    c.drawCircle(cx + (float) Math.cos(a) * rr,
+                            cy + (float) Math.sin(a) * rr, dr, ip);
+                }
+                ip.setColor(ink);
+                c.drawCircle(cx, cy, r * 0.12f, ip);
+            } else if (kind == 3) { // add: card + pulsing plus
+                float sc = 1f + 0.05f * (float) Math.sin(t * 2.6);
+                box.set(cx - r * sc, cy - r * sc, cx + r * sc, cy + r * sc);
+                ip.setStyle(Paint.Style.FILL);
+                ip.setColor(cols[0]); ip.setAlpha(255);
+                c.drawRoundRect(box, r * 0.35f, r * 0.35f, ip);
+                ip.setStyle(Paint.Style.STROKE);
+                ip.setStrokeWidth(lw * 1.5f);
+                ip.setColor(0xFFFFFFFF);
+                float arm = r * (0.42f + 0.07f
+                        * (float) Math.sin(t * 2.6));
+                c.drawLine(cx - arm, cy, cx + arm, cy, ip);
+                c.drawLine(cx, cy - arm, cx, cy + arm, ip);
+                for (int i = 0; i < 3; i++) {
+                    double a = t * 1.8 + i * 2.09;
+                    ip.setStyle(Paint.Style.FILL);
+                    ip.setColor(cols[(i + 2) % cols.length]);
+                    c.drawCircle(cx + (float) Math.cos(a) * r * 1.18f,
+                            cy + (float) Math.sin(a) * r * 1.18f,
+                            r * 0.10f, ip);
+                }
+            } else if (kind == 4) { // bottom bar, capsule slides
+                box.set(cx - r * 1.25f, cy - r * 0.42f,
+                        cx + r * 1.25f, cy + r * 0.42f);
+                ip.setStyle(Paint.Style.FILL);
+                ip.setColor(darkInk ? 0x33FFFFFF : 0xE6FFFFFF);
+                ip.setAlpha(255);
+                c.drawRoundRect(box, r * 0.42f, r * 0.42f, ip);
+                float slide = (float) Math.sin(t * 1.7) * r * 0.62f;
+                box.set(cx + slide - r * 0.42f, cy - r * 0.30f,
+                        cx + slide + r * 0.42f, cy + r * 0.30f);
+                ip.setColor(cols[0]);
+                c.drawRoundRect(box, r * 0.30f, r * 0.30f, ip);
+                ip.setColor(ink);
+                for (int i = -1; i <= 1; i++) {
+                    ip.setAlpha(170);
+                    c.drawCircle(cx + i * r * 0.72f, cy, r * 0.09f, ip);
+                }
+                ip.setAlpha(255);
+                ip.setStyle(Paint.Style.STROKE);
+                ip.setStrokeWidth(lw);
+                ip.setColor(cols[2]);
+                float waveY = cy - r * 0.85f;
+                path.reset();
+                for (int i = 0; i <= 24; i++) {
+                    float fx = cx - r * 1.25f + i / 24f * r * 2.5f;
+                    float fy = waveY + (float) Math.sin(
+                            i / 24f * 6.28f + t * 3.2) * r * 0.10f;
+                    if (i == 0) path.moveTo(fx, fy); else path.lineTo(fx, fy);
+                }
+                c.drawPath(path, ip);
+            } else { // done: check draws itself in a loop
+                ip.setStyle(Paint.Style.FILL);
+                ip.setColor(cols[4]); ip.setAlpha(255);
+                float pulse = 1f + 0.04f * (float) Math.sin(t * 2.4);
+                c.drawCircle(cx, cy, r * pulse, ip);
+                float f = (t % 2.4f) / 2.4f;
+                float draw = f < 0.45f ? f / 0.45f
+                        : f < 0.85f ? 1f : 1f - (f - 0.85f) / 0.15f;
+                ip.setStyle(Paint.Style.STROKE);
+                ip.setStrokeWidth(lw * 1.6f);
+                ip.setColor(0xFFFFFFFF);
+                float x1 = cx - r * 0.45f, y1 = cy + r * 0.02f;
+                float x2 = cx - r * 0.14f, y2 = cy + r * 0.36f;
+                float x3 = cx + r * 0.50f, y3 = cy - r * 0.38f;
+                if (draw <= 0.4f) {
+                    float g = draw / 0.4f;
+                    c.drawLine(x1, y1, x1 + (x2 - x1) * g,
+                            y1 + (y2 - y1) * g, ip);
+                } else {
+                    c.drawLine(x1, y1, x2, y2, ip);
+                    float g = (draw - 0.4f) / 0.6f;
+                    c.drawLine(x2, y2, x2 + (x3 - x2) * g,
+                            y2 + (y3 - y2) * g, ip);
+                }
+                for (int i = 0; i < 5; i++) {
+                    double a = t * 1.5 + i * Math.PI * 2 / 5;
+                    ip.setStyle(Paint.Style.FILL);
+                    ip.setColor(cols[i]);
+                    c.drawCircle(cx + (float) Math.cos(a) * r * 1.22f,
+                            cy + (float) Math.sin(a) * r * 1.22f,
+                            r * 0.09f, ip);
+                }
+            }
+            ip.setAlpha(255);
+        }
     }
 
     private Button pageButton(String text, boolean primary) {
@@ -4323,34 +5077,47 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(64, 56, 64, 48);
+        page.setPadding(56, 40, 56, 36);
         page.setBackground(pageBgDrawable());
 
-        LinearLayout.LayoutParams logoLp = lp(dp(64), dp(64), 0);
+        LinearLayout.LayoutParams logoLp = lp(dp(72), dp(72), 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
-        page.addView(logoView(64), logoLp);
+        page.addView(logoView(72), logoLp);
 
-        TextView name = tv("Tasks", 28, textC(), true);
+        TextView name = tv("Tasks", 30, textC(), true);
         name.setGravity(Gravity.CENTER);
-        name.setPadding(0, 24, 0, 8);
+        name.setPadding(0, 18, 0, 4);
         page.addView(name);
-        TextView version = tv(t("version"), 16, mutedC(), true);
+        TextView version = tv(t("version") + currentVersionName(), 16, mutedC(), true);
         version.setGravity(Gravity.CENTER);
+        version.setPadding(40, 16, 40, 16);
+        final int[] versionTaps = {0};
+        final long[] versionTapAt = {0};
+        version.setOnClickListener(v -> {
+            long now = SystemClock.uptimeMillis();
+            if (now - versionTapAt[0] > 2000) versionTaps[0] = 0;
+            versionTapAt[0] = now;
+            versionTaps[0]++;
+            if (versionTaps[0] >= 7) {
+                versionTaps[0] = 0;
+                showFireworks();
+            }
+        });
         page.addView(version);
         TextView author = tv(t("author"), 16, mutedC(), false);
         author.setGravity(Gravity.CENTER);
-        author.setPadding(0, 12, 0, 0);
+        author.setPadding(0, 4, 0, 0);
         page.addView(author);
         TextView intro = tv(t("aboutbody"), 16, textC(), false);
         intro.setGravity(Gravity.CENTER);
-        intro.setPadding(0, 20, 0, 24);
+        intro.setPadding(0, 14, 0, 22);
         page.addView(intro);
 
         Button changelogBtn = pageButton(t("changelog"), false);
         compoundIcon(changelogBtn, R.drawable.ic_list, textC());
         changelogBtn.setOnClickListener(v -> changelogPage());
         page.addView(changelogBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
         // Replay tutorial + check for updates live here in About.
         // Neither dismisses About first: the tutorial / checking dialog
         // opens on top of this page, so there is no flash of Settings
@@ -4363,24 +5130,24 @@ public class MainActivity extends Activity {
             if (changed) { dlg.dismiss(); aboutPage(); }
         }));
         page.addView(tutorialBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
         Button updateBtn = pageButton(t("updateopt") + "  " + currentVersionName(), false);
         compoundIcon(updateBtn, R.drawable.ic_update, textC());
         updateBtn.setOnClickListener(v -> checkForUpdate());
         page.addView(updateBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
         Button privacyBtn = pageButton(t("privacy"), false);
         compoundIcon(privacyBtn, R.drawable.ic_info, textC());
         privacyBtn.setOnClickListener(v -> legalPage(true));
         page.addView(privacyBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
         Button termsBtn = pageButton(t("terms"), false);
         compoundIcon(termsBtn, R.drawable.ic_book, textC());
         termsBtn.setOnClickListener(v -> legalPage(false));
         page.addView(termsBtn, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 10));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 12));
         // contact links below Terms, above Close (low-key row)
-        TextView contactTitle = tv(t("contact"), 13, mutedC(), false);
+        TextView contactTitle = tv(t("contact"), 15, mutedC(), false);
         contactTitle.setGravity(Gravity.CENTER);
         contactTitle.setPadding(0, 8, 0, 10);
         page.addView(contactTitle);
@@ -4396,7 +5163,7 @@ public class MainActivity extends Activity {
         contactRow.addView(contactItem(R.drawable.ic_github, "GitHub", textC(),
                 "https://github.com/shihaobaoya1/xkc-tasks"));
         page.addView(contactRow, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                128, 0), 0, 0, 0, 2));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
         LinearLayout contactRow2 = new LinearLayout(this);
         contactRow2.setOrientation(LinearLayout.HORIZONTAL);
         contactRow2.setGravity(Gravity.CENTER);
@@ -4412,7 +5179,41 @@ public class MainActivity extends Activity {
             contactRow2.addView(contactSpacer);
         }
         page.addView(contactRow2, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                128, 0), 0, 0, 0, 16));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 18));
+
+        // theme song hyperlink between contact icons and contributors
+        TextView themeSongLink = tv("\uD83C\uDFB5 Tasks \u4e3b\u984c\u6b4c", 16, accent(), true);
+        themeSongLink.setGravity(Gravity.CENTER);
+        themeSongLink.setPadding(0, 4, 0, 18);
+        themeSongLink.setPaintFlags(themeSongLink.getPaintFlags()
+                | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        themeSongLink.setOnClickListener(v ->
+                openUrl("https://xkcblog.online/media/tasks-theme.mp3"));
+        page.addView(themeSongLink);
+
+        // contributors below contact icons, above Close: tester left, author right
+        LinearLayout contribCard = new LinearLayout(this);
+        contribCard.setOrientation(LinearLayout.VERTICAL);
+        contribCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        contribCard.setBackground(glassChip(64));
+        contribCard.setPadding(24, 20, 24, 22);
+        TextView contribTitle = tv("\u5171\u540c\u5275\u4f5c", 17, mutedC(), true);
+        contribTitle.setGravity(Gravity.CENTER);
+        contribTitle.setPadding(0, 0, 0, 14);
+        contribCard.addView(contribTitle);
+        LinearLayout contribRow = new LinearLayout(this);
+        contribRow.setOrientation(LinearLayout.HORIZONTAL);
+        contribRow.setGravity(Gravity.CENTER);
+        contribRow.addView(contributorItem(R.drawable.avatar_tester,
+                "\u7199\u7136", "\u7522\u54c1\u6e2c\u8a66\u54e1\u00b7\u6e2c\u8a66\u54e1",
+                "https://github.com/xiran0420"));
+        contribRow.addView(contributorItem(R.drawable.avatar_author,
+                "\u5c0f\u53ef\u8fb0", "\u4e3b\u9ad4\u958b\u767c\u8a2d\u8a08\u5e2b\u00b7\u4e3b\u9ad4\u958b\u767c\u5de5\u7a0b\u5e2b",
+                "https://xkcblog.online"));
+        contribCard.addView(contribRow, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        page.addView(contribCard, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 18));
 
         Button closeBtn = pageButton(t("close"), true);
         closeBtn.setOnClickListener(v -> dlg.dismiss());
@@ -4436,6 +5237,148 @@ public class MainActivity extends Activity {
         }
     }
 
+
+
+    // ---------- New Year fireworks easter egg: tap About version 7 times ----------
+    private MediaPlayer fireworksPlayer;
+
+    private void showFireworks() {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
+        FireworksView view = new FireworksView(this);
+        view.setOnClickListener(v -> dlg.dismiss());
+        dlg.setContentView(view);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            dlg.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+        dlg.setOnDismissListener(d -> { view.stop(); stopFireworksSound(); });
+        dlg.show();
+        playFireworksSound();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (dlg.isShowing()) dlg.dismiss();
+        }, 4500);
+    }
+
+    private void playFireworksSound() {
+        stopFireworksSound();
+        try {
+            fireworksPlayer = MediaPlayer.create(this, R.raw.fireworks);
+            if (fireworksPlayer == null) return;
+            fireworksPlayer.setOnCompletionListener(mp -> stopFireworksSound());
+            fireworksPlayer.setOnErrorListener((mp, what, extra) -> {
+                stopFireworksSound();
+                return true;
+            });
+            fireworksPlayer.start();
+        } catch (Exception ignored) {
+            stopFireworksSound();
+        }
+    }
+
+    private void stopFireworksSound() {
+        if (fireworksPlayer != null) {
+            try { fireworksPlayer.release(); } catch (Exception ignored) { }
+            fireworksPlayer = null;
+        }
+    }
+
+    private class FireworksView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final java.util.Random rnd = new java.util.Random();
+        private final ArrayList<float[]> parts = new ArrayList<>();
+        private final int[] colors = {0xFFFFD54F, 0xFFFF5252, 0xFF40C4FF,
+                0xFF69F0AE, 0xFFE040FB, 0xFFFF9100, 0xFFFFFFFF};
+        private long startAt;
+        private boolean running = true;
+
+        FireworksView(android.content.Context ctx) {
+            super(ctx);
+            startAt = SystemClock.uptimeMillis();
+        }
+
+        void stop() { running = false; }
+
+        @Override protected void onMeasure(int w, int h) {
+            setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
+        }
+
+        private void burst(float cx, float cy) {
+            int color = colors[rnd.nextInt(colors.length)];
+            for (int i = 0; i < 90; i++) {
+                double a = rnd.nextDouble() * Math.PI * 2;
+                float sp = 3 + rnd.nextFloat() * 11;
+                parts.add(new float[]{cx, cy, (float) (Math.cos(a) * sp),
+                        (float) (Math.sin(a) * sp), 1f, color});
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            canvas.drawColor(0xCC050510);
+            long elapsed = SystemClock.uptimeMillis() - startAt;
+            if (running && elapsed < 3200 && rnd.nextInt(18) == 0) {
+                burst(getWidth() * (0.15f + rnd.nextFloat() * 0.7f),
+                        getHeight() * (0.15f + rnd.nextFloat() * 0.45f));
+            }
+            if (parts.isEmpty() && elapsed < 300) {
+                burst(getWidth() / 2f, getHeight() * 0.35f);
+            }
+            java.util.Iterator<float[]> it = parts.iterator();
+            while (it.hasNext()) {
+                float[] q = it.next();
+                q[0] += q[2]; q[1] += q[3];
+                q[2] *= 0.985f; q[3] = q[3] * 0.985f + 0.12f;
+                q[4] -= 0.012f;
+                if (q[4] <= 0) { it.remove(); continue; }
+                paint.setColor((int) q[5]);
+                paint.setAlpha((int) (255 * q[4]));
+                canvas.drawCircle(q[0], q[1], 3.5f, paint);
+            }
+            paint.setAlpha(255);
+            paint.setColor(Color.WHITE);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(dp(30));
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            canvas.drawText("\u65b0\u5e74\u5feb\u6a02", getWidth() / 2f,
+                    getHeight() * 0.78f, paint);
+            if (running) postInvalidateDelayed(16);
+        }
+    }
+
+    private LinearLayout contributorItem(int res, String name, String role, String url) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        item.setPadding(12, 4, 12, 4);
+        item.setClickable(true);
+        item.setFocusable(true);
+        item.setContentDescription(name);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(80), dp(80)));
+        iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        iv.setClipToOutline(true);
+        item.addView(iv);
+        TextView tvName = tv(name, 17, textC(), true);
+        tvName.setGravity(Gravity.CENTER);
+        tvName.setPadding(0, 8, 0, 1);
+        item.addView(tvName);
+        TextView tvRole = tv(role, 13, mutedC(), false);
+        tvRole.setGravity(Gravity.CENTER);
+        item.addView(tvRole);
+        item.setOnClickListener(v -> openUrl(url));
+        return item;
+    }
+
     /** One small low-key contact item: official icon over a tiny label. */
     private LinearLayout contactItem(int res, String label, int tint, String url) {
         LinearLayout item = new LinearLayout(this);
@@ -4451,9 +5394,9 @@ public class MainActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setImageResource(res);
         if (tint != 0) iv.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(64, 64));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(32), dp(32)));
         item.addView(iv);
-        TextView tvLabel = tv(label, 11, mutedC(), false);
+        TextView tvLabel = tv(label, 13, mutedC(), false);
         tvLabel.setGravity(Gravity.CENTER);
         tvLabel.setSingleLine(true);
         tvLabel.setEllipsize(null);
@@ -4668,49 +5611,817 @@ public class MainActivity extends Activity {
 
     private void statsPage() {
         long todayStart = startOfToday();
-        int done = 0, dueToday = 0, overdue = 0;
+        int done = 0, dueToday = 0, overdue = 0, active = 0;
         for (Task task : tasks) {
+            if (task.trashedAt > 0) continue;
+            active++;
             if (task.done) done++;
             else if (task.due >= todayStart && task.due < todayStart + 86400000L) dueToday++;
             else if (task.due > 0 && task.due < todayStart) overdue++;
         }
-        int pct = tasks.isEmpty() ? 0 : done * 100 / tasks.size();
+        int pct = active == 0 ? 0 : done * 100 / active;
         showInfoDialog(t("statstitle"), String.format(t("statsbody"),
-                tasks.size(), done, pct, dueToday, overdue));
+                active, done, pct, dueToday, overdue));
+    }
+
+
+    /** Full-page welcome animation for onboarding page 1: this view
+     *  fills the whole dialog edge to edge (no card, no panel, no
+     *  border) and the language UI sits directly on it. Clean
+     *  self-contained stage timeline recreating a system boot/setup
+     *  sequence in our own Canvas code (no assets, no mascot): black
+     *  page, one dot, four breathing dots in a tilted diamond, dots
+     *  fuse into a glowing orb, orb dissolves into a light-blue/pink
+     *  diagonal gradient, typewriter greeting upper-left, typewriter
+     *  "XKC TASKS" + per-character gradient slogan line, constellation
+     *  with welcome subtitle, multilingual greeting carousel with
+     *  morphing colourful lines, then the language setup fades in
+     *  over the settled gradient. The sequence plays alone
+     *  full-screen first; no setup UI overlays it.
+     *  Stops when detached or hidden; reduced motion draws the
+     *  static gradient + slogan only. */
+    private class WelcomeAnimView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Preallocated draw objects: zero allocation per frame.
+        private final RectF pageRect = new RectF();
+        private final RectF arcRect = new RectF();
+        private final Path linePath = new Path();
+        private final Typeface boldFace =
+                Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
+        private final int[] gradStops = {0xFF2E7CF6, 0xFF7A5CFF,
+                0xFFFF5C8A, 0xFFD6339E};
+        private final int[] lineCols = {0xFF2E7CF6, 0xFF7A5CFF,
+                0xFFFF5C8A, 0xFFFF9A4D, 0xFF2EBF8F};
+        private final float[] constAngs = {0.2f, 0.9f, 1.5f, 2.2f, 2.8f,
+                3.4f, 4.0f, 4.6f, 5.2f, 5.8f};
+        private final float[] constRads = {0.95f, 0.7f, 1f, 0.62f, 0.88f,
+                0.74f, 1f, 0.66f, 0.92f, 0.78f};
+        private final float[] constCos = new float[10];
+        private final float[] constSin = new float[10];
+        private final float[] dotCos = new float[4];
+        private final float[] dotSin = new float[4];
+        private final String[] greetings = {"你好", "Hello", "Bonjour", "Hola"};
+        private final String[] greetLines = {"你好", "Hello."};
+        private final String[] tasksLines = {"XKC TASKS", "已煥然一新"};
+        private final String[] welcomeLines = {"歡迎使用 XKC TASKS"};
+        private LinearGradient bgShader;
+        private LinearGradient darkBgShader;
+        private float darkMix = 0f;
+        private float darkTarget = 0f;
+        private long lastDarkMs = 0;
+        private RadialGradient orbShader;
+        private RadialGradient expandShader;
+        private final RectF orbRect = new RectF();
+        private float density = 1f;
+        private String line2 = "已煥然一新";
+        private String welcomeText = "歡迎使用 XKC TASKS";
+        private boolean running = false;
+        private boolean reduced = false;
+        // Continuous one-shot timeline (seconds): dots -> orb ->
+        // gradient -> greeting -> brand -> constellation ->
+        // greetings -> language setup settles in. No loop back to
+        // black while the setup UI is on screen.
+        private float animT = 0f;
+        private long lastFrameMs = 0;
+        private boolean setupNotified = false;
+        private Runnable onSetupReady;
+        static final float SETUP_T = 16.4f;
+        // Vsync-aligned frame callback: one invalidate per display
+        // frame (60fps+), continuous float time, no timer drift.
+        private final Choreographer.FrameCallback frame =
+                new Choreographer.FrameCallback() {
+            @Override public void doFrame(long frameTimeNanos) {
+                if (!running) return;
+                long now = SystemClock.uptimeMillis();
+                if (lastFrameMs != 0) {
+                    // Slow, calm pacing like the reference: the
+                    // 16.4s timeline plays at 0.5x, about 33s
+                    // real time. Tapping does NOT accelerate it;
+                    // only the next capsule advances.
+                    float dt = Math.min(0.05f,
+                            (now - lastFrameMs) / 1000f);
+                    animT += dt * 0.5f;
+                }
+                lastFrameMs = now;
+                if (lastDarkMs != 0 && darkMix != darkTarget) {
+                    float step = Math.min(0.05f,
+                            (now - lastDarkMs) / 1000f) * 2.8f;
+                    darkMix += Math.max(-step,
+                            Math.min(step, darkTarget - darkMix));
+                }
+                lastDarkMs = now;
+                // Hold indefinitely on the setup page: cap the
+                // timeline at the settled frame, never loop back
+                // to black or auto-advance. Only the next
+                // capsule moves on.
+                if (animT > SETUP_T + 0.6f) animT = SETUP_T + 0.6f;
+                if (animT >= SETUP_T && !setupNotified) {
+                    setupNotified = true;
+                    if (onSetupReady != null) onSetupReady.run();
+                }
+                invalidate();
+                Choreographer.getInstance().postFrameCallback(this);
+            }
+        };
+
+        WelcomeAnimView() {
+            super(MainActivity.this);
+            float scale = android.provider.Settings.Global.getFloat(
+                    getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            reduced = scale == 0f;
+            density = getResources().getDisplayMetrics().density;
+            double tilt = Math.toRadians(18);
+            for (int i = 0; i < 4; i++) {
+                dotCos[i] = (float) Math.cos(tilt + i * Math.PI / 2);
+                dotSin[i] = (float) Math.sin(tilt + i * Math.PI / 2);
+            }
+            for (int i = 0; i < constAngs.length; i++) {
+                constCos[i] = (float) Math.cos(constAngs[i]);
+                constSin[i] = (float) Math.sin(constAngs[i]);
+            }
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+
+        @Override protected void onSizeChanged(int w, int h,
+                int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (w <= 0 || h <= 0) return;
+            pageRect.set(0, 0, w, h);
+            bgShader = new LinearGradient(0, 0, w, h,
+                    new int[]{0xFFD9EEFF, 0xFF8FC7F7, 0xFFB7A6F2,
+                            0xFFF2A3C6, 0xFFFFD3AE},
+                    new float[]{0f, 0.34f, 0.58f, 0.82f, 1f},
+                    Shader.TileMode.CLAMP);
+            darkBgShader = new LinearGradient(0, 0, w, h,
+                    new int[]{0xFF070D1F, 0xFF122A52, 0xFF2B1B52,
+                            0xFF4A1E4D, 0xFF14264A},
+                    new float[]{0f, 0.34f, 0.58f, 0.82f, 1f},
+                    Shader.TileMode.CLAMP);
+            float orbR = Math.max(1f, w * 0.30f);
+            // Smooth radial glow (white core, warm then blue halo,
+            // transparent rim): no concentric rings.
+            orbShader = new RadialGradient(0f, 0f, orbR,
+                    new int[]{0xFFFFFFFF, 0xFFFFE3D0, 0xFF9CC2FF,
+                            0x007FB0FF},
+                    new float[]{0f, 0.38f, 0.72f, 1f},
+                    Shader.TileMode.CLAMP);
+            // Feathered expansion: gradient colours fading to
+            // transparent at the rim, scaled up from the orb.
+            float diag = (float) Math.sqrt(w * w + h * h);
+            expandShader = new RadialGradient(0f, 0f, diag * 0.62f,
+                    new int[]{0xFFD9EEFF, 0xFF8FC7F7, 0xFFF2A3C6,
+                            0x00F2A3C6},
+                    new float[]{0f, 0.55f, 0.85f, 1f},
+                    Shader.TileMode.CLAMP);
+        }
+
+        void setSlogan(String sloganLine2, String welcome, boolean isDark) {
+            line2 = sloganLine2 == null || sloganLine2.isEmpty()
+                    ? "已煥然一新" : sloganLine2;
+            welcomeText = welcome == null || welcome.isEmpty()
+                    ? "歡迎使用 XKC TASKS" : welcome;
+            tasksLines[1] = line2;
+            welcomeLines[0] = welcomeText;
+            invalidate();
+        }
+
+        boolean reducedMotion() { return reduced; }
+
+        void setOnSetupReady(Runnable r) { onSetupReady = r; }
+
+        // Settled wave decoration: page 1 only. Later pages keep
+        // the clean gradient so waves never cross the logo.
+        private boolean decorVisible = true;
+        void setDecorVisible(boolean v) {
+            if (decorVisible != v) { decorVisible = v; invalidate(); }
+        }
+
+        /** Dark/light preview: gradient crossfades smoothly. */
+        void setDarkPreview(boolean darkPreview) {
+            darkTarget = darkPreview ? 1f : 0f;
+            if (reduced) { darkMix = darkTarget; invalidate(); }
+            else if (!running) setRunning(true);
+        }
+
+        /** Jump straight to the settled gradient (leaving page 1
+         *  early, or returning to it): no stage text behind later
+         *  pages, no replay of the activation sequence. */
+        void settleNow() {
+            if (animT < SETUP_T + 0.6f) animT = SETUP_T + 0.6f;
+            setupNotified = true;
+            invalidate();
+        }
+
+        void setRunning(boolean run) {
+            if (run == running) return;
+            running = run;
+            Choreographer.getInstance().removeFrameCallback(frame);
+            if (run && !reduced) {
+                // Resume the continuous clock where it paused; never
+                // restart to black under a revealed setup page.
+                lastFrameMs = 0;
+                Choreographer.getInstance().postFrameCallback(frame);
+            } else {
+                invalidate();
+            }
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (getVisibility() == VISIBLE) setRunning(true);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            setRunning(false);
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onVisibilityChanged(View changed, int vis) {
+            super.onVisibilityChanged(changed, vis);
+            setRunning(vis == VISIBLE && isAttachedToWindow());
+        }
+
+        private float clamp01(float v) {
+            return v < 0f ? 0f : v > 1f ? 1f : v;
+        }
+
+        private float easeOut(float v) {
+            v = clamp01(v);
+            return 1f - (1f - v) * (1f - v) * (1f - v);
+        }
+
+        private float seg(float t, float a, float b) {
+            return clamp01((t - a) / (b - a));
+        }
+
+        private int lerpColor(int c1, int c2, float f) {
+            f = clamp01(f);
+            int a = (int) (Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * f);
+            int r = (int) (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * f);
+            int g = (int) (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * f);
+            int b = (int) (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * f);
+            return Color.argb(a, r, g, b);
+        }
+
+        private void drawGradientBg(Canvas c, float w, float h, float alpha,
+                                    float density) {
+            if (alpha <= 0f || bgShader == null) return;
+            paint.setShader(bgShader);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setAlpha((int) (255 * clamp01(alpha)));
+            c.drawRect(pageRect, paint);
+            paint.setAlpha(255);
+            paint.setShader(null);
+        }
+
+        /** Typewriter lines, left aligned. progress = chars revealed
+         *  (float; each new char fades light to dark). If gradient is
+         *  true, second line chars take blue-violet-pink-magenta. */
+        private void drawTypewriter(Canvas c, String[] lines, float progress,
+                                    float x, float y, float lineH,
+                                    float textSize, float fade, boolean gradient,
+                                    long now, float density) {
+            if (fade <= 0f) return;
+            textPaint.setTextAlign(Paint.Align.LEFT);
+            textPaint.setTypeface(boldFace);
+            textPaint.setTextSize(textSize);
+            float seen = 0f;
+            float cursorX = x, cursorY = y;
+            for (int li = 0; li < lines.length; li++) {
+                String line = lines[li];
+                float cx = x;
+                for (int i = 0; i < line.length(); i++) {
+                    float charFade = clamp01(progress - seen);
+                    float chw = textPaint.measureText(line, i, i + 1);
+                    if (charFade > 0f) {
+                        int col = 0xFF1A2433;
+                        if (gradient && li == 1 && line.length() > 1) {
+                            float f = (float) i / (line.length() - 1);
+                            int idx = Math.min(2, (int) (f * 3));
+                            col = lerpColor(gradStops[idx], gradStops[idx + 1],
+                                    f * 3 - idx);
+                        }
+                        textPaint.setColor(col);
+                        textPaint.setAlpha((int) (255 * fade
+                                * (0.25f + 0.75f * charFade)));
+                        c.drawText(line, i, i + 1, cx, y + li * lineH, textPaint);
+                    }
+                    if (progress >= seen) {
+                        cursorX = cx + chw;
+                        cursorY = y + li * lineH;
+                    }
+                    cx += chw;
+                    seen += 1f;
+                }
+                seen += 0.6f; // pause between lines
+            }
+            textPaint.setAlpha(255);
+            if ((now / 450) % 2 == 0) {
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFF1A2433);
+                paint.setAlpha((int) (255 * fade));
+                float curX = cursorX + 3 * density;
+                c.drawRect(curX, cursorY - textSize * 0.82f,
+                        curX + 2.2f * density, cursorY + textSize * 0.14f, paint);
+                paint.setAlpha(255);
+            }
+        }
+
+        // ---- TRUE MORPH helpers ----
+        // One graphic element for the whole sequence: ten paths
+        // (each 33 samples) plus their endpoint dots. Every point
+        // position / radius / alpha / colour is a continuous
+        // function of time; shapes blend by lerping the SAME
+        // points between keyframe shapes. Nothing crossfades
+        // between separate drawings, no stage hard-switches.
+        private final float[] ptA = new float[2];
+        private final float[] ptB = new float[2];
+        private final Path clipCircle = new Path();
+        // keyframe times and shape ids:
+        // 0 constellation, 1 wave, 2 arcs, 3 loop, 4 pinwheel,
+        // 5 settled wave
+        // Lines graphic appears only at the constellation stage
+        // (nothing beside the typewriter text), then morphs
+        // constellation -> wave -> arcs -> loop -> pinwheel ->
+        // settled wave as the language setup slides in.
+        private final float[] morphT = {10.8f, 11.5f, 12.4f, 13.2f,
+                14.0f, 14.8f, 15.6f, 16.4f};
+        private final int[] morphShape = {0, 0, 1, 2, 3, 4, 4, 5};
+        private final float[] morphScale = {0f, 1f, 1f, 1f, 1f,
+                1f, 1f, 0.8f};
+        private final float[] morphDotR = {0f, 5f, 1.8f, 0f, 0f,
+                0f, 0f, 0f};
+        private final float[] morphAlpha = {0f, 1f, 0.95f, 0.95f,
+                0.95f, 0.85f, 0.85f, 0f};
+        private final float[] morphCY = {0.42f, 0.42f, 0.42f, 0.42f,
+                0.42f, 0.42f, 0.42f, 0.13f};
+
+        private float smooth(float v) {
+            v = clamp01(v);
+            return v * v * (3f - 2f * v);
+        }
+
+        private float keyLerp(float t, float[] vals) {
+            if (t <= morphT[0]) return vals[0];
+            for (int i = 1; i < morphT.length; i++) {
+                if (t <= morphT[i]) {
+                    float f = smooth((t - morphT[i - 1])
+                            / (morphT[i] - morphT[i - 1]));
+                    return vals[i - 1] + (vals[i] - vals[i - 1]) * f;
+                }
+            }
+            return vals[vals.length - 1];
+        }
+
+        /** Point s (0..1) of path k in a keyframe shape. */
+        private void shapePoint(int shape, int k, float s, float cx,
+                                float cy, float maxR, float t,
+                                float[] out) {
+            float x, y;
+            // Continuous rotation: the whole line graphic turns
+            // in circles the entire time, like the reference.
+            double rot = t * 0.55;
+            if (shape == 0) { // constellation spoke, slowly turning
+                float rr = maxR * constRads[k] * s;
+                double a = constAngs[k] + rot * 0.45;
+                x = cx + (float) Math.cos(a) * rr;
+                y = cy + (float) Math.sin(a) * rr;
+            } else if (shape == 1 || shape == 5) { // full-width waves
+                x = cx - maxR + s * maxR * 2f;
+                y = cy + (k - 4.5f) * 26f * density
+                        + (float) Math.sin(s * 6.28f + t * 1.6f + k)
+                        * 26f * density;
+            } else if (shape == 2) { // full-screen rotating arcs
+                float rr = maxR * (0.16f + (k % 5) * 0.21f);
+                double a = Math.toRadians(-160 + (k % 5) * 14
+                        + (k / 5) * 180 + s * 300) + rot;
+                x = cx + (float) Math.cos(a) * rr;
+                y = cy + (float) Math.sin(a) * rr;
+            } else if (shape == 3) { // rotating loop spiral
+                double a = s * Math.PI * 4 + k * 0.63 + rot;
+                float rr = maxR * (0.12f + 0.88f * s)
+                        * (1f + 0.10f * (float) Math.sin(t * 1.6f + k));
+                x = cx + (float) Math.cos(a) * rr;
+                y = cy + (float) Math.sin(a) * rr;
+            } else { // pinwheel petals, turning
+                double a = t * 0.9 + k * Math.PI / 5 + s * 0.9;
+                float rr = (float) Math.sin(s * Math.PI) * maxR;
+                x = cx + (float) Math.cos(a) * rr;
+                y = cy + (float) Math.sin(a) * rr;
+            }
+            out[0] = x;
+            out[1] = y;
+        }
+
+        /** The one morphing element: same ten paths + endpoint
+         *  dots, points lerped between keyframe shapes. */
+        private void drawMorph(Canvas c, float w, float h, float t) {
+            float alpha = keyLerp(t, morphAlpha);
+            if (t >= SETUP_T && !decorVisible) alpha = 0f;
+            // After the setup reveals, waves fade away so the
+            // logo sits clean at the top (no wave rectangle).
+            if (t > SETUP_T - 0.6f) alpha *= 1f - smooth(seg(t,
+                    SETUP_T - 0.6f, SETUP_T));
+            if (alpha <= 0.01f) return;
+            float cx = w / 2f;
+            float cy = h * keyLerp(t, morphCY);
+            // Full-screen lines: radius reaches past the edges.
+            float maxR = Math.max(w, h) * 0.60f * keyLerp(t, morphScale);
+            if (maxR < 1f) maxR = 1f;
+            // current segment + blend between its two shapes
+            int segI = morphT.length - 1;
+            for (int i = 1; i < morphT.length; i++) {
+                if (t <= morphT[i]) { segI = i; break; }
+            }
+            int shapeA = morphShape[Math.max(0, segI - 1)];
+            int shapeB = morphShape[segI];
+            float blend = segI == 0 ? 0f : smooth(
+                    (t - morphT[segI - 1]) / (morphT[segI] - morphT[segI - 1]));
+            float dotR = keyLerp(t, morphDotR) * density;
+            // colour: dark constellation -> colourful lines,
+            // continuously, as greetings begin
+            float colF = smooth(seg(t, 10.8f, 11.6f));
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(2.2f * density);
+            for (int k = 0; k < 10; k++) {
+                paint.setColor(lerpColor(0xFF2A3648,
+                        lineCols[k % lineCols.length], colF));
+                paint.setAlpha((int) (205 * alpha));
+                linePath.reset();
+                for (int i = 0; i <= 32; i++) {
+                    float s = i / 32f;
+                    shapePoint(shapeA, k, s, cx, cy, maxR, t, ptA);
+                    shapePoint(shapeB, k, s, cx, cy, maxR, t, ptB);
+                    float px = ptA[0] + (ptB[0] - ptA[0]) * blend;
+                    float py = ptA[1] + (ptB[1] - ptA[1]) * blend;
+                    if (i == 0) linePath.moveTo(px, py);
+                    else linePath.lineTo(px, py);
+                    if (i == 32 && dotR > 0.3f) {
+                        // endpoint dot: same node, radius morphs
+                        paint.setStyle(Paint.Style.FILL);
+                        paint.setColor(lerpColor(0xFF1A2433,
+                                lineCols[k % lineCols.length], colF));
+                        paint.setAlpha((int) (255 * alpha));
+                        c.drawCircle(px, py, dotR * (0.7f + (k % 3) * 0.25f),
+                                paint);
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setColor(lerpColor(0xFF2A3648,
+                                lineCols[k % lineCols.length], colF));
+                        paint.setAlpha((int) (205 * alpha));
+                    }
+                }
+                c.drawPath(linePath, paint);
+            }
+            paint.setAlpha(255);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            long now = SystemClock.uptimeMillis();
+            float t = reduced ? SETUP_T + 1f : animT;
+            float cx = w / 2f, cy = h * 0.42f;
+
+            // black page base, edge to edge (black until the orb)
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF050708);
+            paint.setAlpha(255);
+            c.drawRect(pageRect, paint);
+
+            // Orb expands to fill the page: a feathered radial
+            // gradient scaled up from the orb centre (soft rim,
+            // no hard circle edge), then the full diagonal
+            // gradient takes over seamlessly at full cover.
+            float expand = smooth(seg(t, 5.8f, 6.8f));
+            if (expand > 0f && bgShader != null) {
+                float diag = (float) Math.sqrt(w * w + h * h);
+                if (expand < 1f && expandShader != null) {
+                    c.save();
+                    c.translate(cx, cy);
+                    float sc = 0.12f + expand * 1.15f;
+                    c.scale(sc, sc);
+                    paint.setShader(expandShader);
+                    paint.setAlpha(255);
+                    c.drawCircle(0f, 0f, diag * 0.62f, paint);
+                    paint.setShader(null);
+                    c.restore();
+                }
+                float full = smooth(seg(t, 6.45f, 6.85f));
+                if (full > 0f) {
+                    paint.setShader(bgShader);
+                    paint.setAlpha((int) (255 * full));
+                    c.drawRect(pageRect, paint);
+                    if (darkMix > 0.01f && darkBgShader != null) {
+                        paint.setShader(darkBgShader);
+                        paint.setAlpha((int) (255 * full
+                                * clamp01(darkMix)));
+                        c.drawRect(pageRect, paint);
+                    }
+                    paint.setAlpha(255);
+                    paint.setShader(null);
+                }
+            } else if (darkMix > 0.01f && t >= SETUP_T
+                    && darkBgShader != null) {
+                paint.setShader(darkBgShader);
+                paint.setAlpha((int) (255 * clamp01(darkMix)));
+                c.drawRect(pageRect, paint);
+                paint.setAlpha(255);
+                paint.setShader(null);
+            }
+            if (reduced) {
+                drawMorph(c, w, h, SETUP_T + 1f);
+                return;
+            }
+
+            // ---- opening, strictly per reference ----
+            // 1) Complete logo static on black, centre-upper,
+            //    brand name below; no grow-in. Then it disappears.
+            if (t < 2.1f) {
+                float logoA = 1f - smooth(seg(t, 1.8f, 2.05f));
+                if (logoA > 0.01f) {
+                    float size = w * 0.27f;
+                    float lx = cx - size / 2f;
+                    float ly = h * 0.44f - size / 2f;
+                    drawLogo(c, lx, ly, size,
+                            (int) (255 * logoA), paint);
+                    textPaint.setTextAlign(Paint.Align.CENTER);
+                    textPaint.setTypeface(boldFace);
+                    textPaint.setTextSize(17 * density);
+                    textPaint.setColor(0xFFF4F8FF);
+                    textPaint.setAlpha((int) (255 * logoA));
+                    c.drawText("XKC TASKS", cx,
+                            ly + size + 30 * density, textPaint);
+                    textPaint.setAlpha(255);
+                }
+            }
+
+            // 2-4) Two big eye dots -> capsule -> one dot -> four
+            // big diamond dots -> fuse into the glowing orb.
+            // Same dots throughout, sizes per reference.
+            if (t >= 1.95f && t < 6.9f) {
+                float eyeIn = smooth(seg(t, 1.95f, 2.2f));
+                float capsule = smooth(seg(t, 2.7f, 3.3f));
+                float oneDot = smooth(seg(t, 3.3f, 3.7f));
+                float split = smooth(seg(t, 3.7f, 4.4f));
+                float fuse = smooth(seg(t, 5.0f, 5.8f));
+                float breathe = 1f + 0.05f * (float) Math.sin(t * 2.4)
+                        * split * (1f - fuse);
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFFF4F8FF);
+                if (split < 1f) {
+                    // eyes -> capsule/dumbbell -> one round dot
+                    float sep = w * 0.075f * (1f - capsule);
+                    float r = w * (0.035f + 0.010f * oneDot);
+                    float diagY = w * 0.012f * (1f - capsule);
+                    paint.setAlpha((int) (255 * eyeIn));
+                    if (capsule > 0.01f && oneDot < 1f) {
+                        orbRect.set(cx - sep - r, cy - r,
+                                cx + sep + r, cy + r);
+                        c.drawRoundRect(orbRect, r, r, paint);
+                    }
+                    c.drawCircle(cx - sep, cy - diagY, r, paint);
+                    c.drawCircle(cx + sep, cy + diagY, r, paint);
+                    paint.setAlpha(255);
+                }
+                if (split > 0f) {
+                    // four big dots, tilted diamond, slight rotation
+                    double rot = Math.toRadians(18
+                            - 7 * smooth(seg(t, 4.4f, 5.0f)));
+                    float dist = w * 0.14f * split * (1f - fuse);
+                    float r = w * 0.055f * breathe
+                            * (0.55f + 0.45f * split)
+                            * (1f - expand * 0.9f);
+                    paint.setAlpha((int) (255 * (1f - fuse * 0.55f)));
+                    for (int i = 0; i < 4; i++) {
+                        double a = rot + i * Math.PI / 2;
+                        float px = cx + (float) Math.cos(a) * dist;
+                        float py = cy + (float) Math.sin(a) * dist;
+                        if (r > 0.3f) c.drawCircle(px, py, r, paint);
+                    }
+                    paint.setAlpha(255);
+                }
+                // glowing rounded-square orb the dots fuse into:
+                // one smooth radial glow, no target rings
+                if (fuse > 0.01f && orbShader != null) {
+                    float orbA = fuse * (1f - expand);
+                    if (orbA > 0.01f) {
+                        c.save();
+                        c.translate(cx, cy);
+                        float sc = 0.35f + 0.65f * fuse
+                                + expand * 1.6f;
+                        c.scale(sc, sc);
+                        paint.setShader(orbShader);
+                        paint.setAlpha((int) (255 * orbA));
+                        float half = w * 0.30f;
+                        orbRect.set(-half, -half, half, half);
+                        c.drawRoundRect(orbRect, half * 0.72f,
+                                half * 0.72f, paint);
+                        paint.setAlpha(255);
+                        paint.setShader(null);
+                        c.restore();
+                    }
+                }
+            }
+
+            // ---- one morphing element from constellation on ----
+            drawMorph(c, w, h, t);
+
+            // Typewriter block upper-left, large, per reference.
+            float tx = w * 0.08f;
+            float ty = h * 0.16f;
+            float lineH = 44 * density;
+            float textSize = 34 * density;
+
+            // ---- typewriter greeting ----
+            if (t >= 6.7f && t < 8.7f) {
+                float fade = smooth(seg(t, 6.7f, 7.0f))
+                        * (1f - smooth(seg(t, 8.3f, 8.7f)));
+                drawTypewriter(c, greetLines, (t - 6.85f) * 7f,
+                        tx, ty + (1f - fade) * 12 * density,
+                        lineH, textSize, fade, false, now, density);
+            }
+            // ---- typewriter XKC TASKS + gradient slogan ----
+            if (t >= 8.7f && t < 11.0f) {
+                float fade = smooth(seg(t, 8.7f, 9.0f))
+                        * (1f - smooth(seg(t, 10.6f, 11.0f)));
+                drawTypewriter(c, tasksLines, (t - 8.85f) * 9f,
+                        tx, ty + (1f - fade) * 12 * density,
+                        lineH, textSize, fade, true, now, density);
+            }
+            // ---- welcome subtitle under constellation ----
+            if (t >= 10.8f && t < 12.6f) {
+                float fade = smooth(seg(t, 11.2f, 11.6f))
+                        * (1f - smooth(seg(t, 12.35f, 12.65f)));
+                textPaint.setTextAlign(Paint.Align.LEFT);
+                textPaint.setTypeface(Typeface.DEFAULT);
+                float welcomeSize = 17 * density;
+                textPaint.setTextSize(welcomeSize);
+                float fullW = textPaint.measureText(welcomeText);
+                if (fullW > w * 0.86f && fullW > 0f) {
+                    welcomeSize *= (w * 0.86f) / fullW;
+                    textPaint.setTextSize(welcomeSize);
+                    fullW = textPaint.measureText(welcomeText);
+                }
+                drawTypewriter(c, welcomeLines, (t - 11.3f) * 15f,
+                        cx - fullW / 2f,
+                        h * 0.74f
+                                + (1f - fade) * 10 * density,
+                        lineH, welcomeSize, fade, false, now, density);
+            }
+            // ---- greeting words, one at a time, no ghosting ----
+            if (t >= 12.4f && t < SETUP_T + 0.2f) {
+                float gt = t - 12.4f;
+                int gi = Math.min(3, (int) (gt / 1.0f));
+                float gf = gt - gi * 1.0f;
+                // fully out before the next word starts; each
+                // greeting holds, no dead blank before setup
+                float gFade = Math.min(smooth(seg(gf, 0.05f, 0.35f)),
+                        1f - smooth(seg(gf, 0.72f, 0.97f)));
+                if (gFade > 0.01f) {
+                    textPaint.setTextAlign(Paint.Align.CENTER);
+                    textPaint.setTypeface(boldFace);
+                    textPaint.setTextSize(30 * density);
+                    textPaint.setColor(0xFF1A2433);
+                    textPaint.setAlpha((int) (255 * gFade));
+                    c.drawText(greetings[gi], cx,
+                            h * 0.80f,
+                            textPaint);
+                    textPaint.setAlpha(255);
+                }
+            }
+        }
     }
 
     // ---------- onboarding: language -> dark/light -> theme -> add -> bottom bar -> done ----------
     private interface OnboardingDone { void run(boolean uiChanged); }
 
-    /** Onboarding page change: fade out, swap content, fade in. */
+    private boolean obTransitioning = false;
+
+    /** Onboarding page change: fade the old page fully out, swap
+     *  content while invisible, then fade the new page in. Only
+     *  one page is ever visible, so no double-text ghosting. */
     private void fadeToStep(View page, int[] step, int target, Runnable render) {
+        if (obTransitioning || target == step[0]) return;
+        obTransitioning = true;
         page.animate().cancel();
-        page.animate().alpha(0f).translationY(14f).setDuration(170)
+        page.animate().alpha(0f).translationY(dp(10)).setDuration(160)
+                .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> {
+                    page.setVisibility(View.INVISIBLE);
                     step[0] = target;
                     render.run();
-                    page.setTranslationY(-14f);
-                    page.animate().alpha(1f).translationY(0f)
-                            .setDuration(300)
-                            .setInterpolator(new OvershootInterpolator(0.9f))
-                            .start();
+                    page.setAlpha(0f);
+                    page.setTranslationY(dp(14));
+                    page.postOnAnimation(() -> {
+                        page.setVisibility(View.VISIBLE);
+                        page.animate().alpha(1f).translationY(0f)
+                                .setDuration(300)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .withEndAction(() -> obTransitioning = false)
+                                .start();
+                    });
                 }).start();
+    }
+
+    /** Language pill directly on the animation: translucent
+     *  white like a system setup page, dark text; selected pill
+     *  dark with white text. No panel behind them. */
+    private Drawable welcomeChipBg(boolean selected) {
+        return welcomeChipBg(selected, false);
+    }
+
+    private Drawable welcomeChipBg(boolean selected, boolean darkBg) {
+        float r = dp(24);
+        GradientDrawable body = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                darkBg
+                        ? (selected
+                                ? new int[]{0xFFF2F6FF, 0xFFDCE8FA}
+                                : new int[]{0x33FFFFFF, 0x26FFFFFF})
+                        : (selected
+                                ? new int[]{0xFF1A2433, 0xFF24344A}
+                                : new int[]{0xE6FFFFFF, 0xD9FFFFFF}));
+        body.setCornerRadius(r);
+        body.setStroke(1, darkBg ? 0x66FFFFFF
+                : selected ? 0xFF1A2433 : 0x66FFFFFF);
+        return new LayerDrawable(new Drawable[]{body,
+                new GrainDrawable(r, true)});
     }
 
     private void onboarding() { onboarding(null); }
 
     private void onboarding(final OnboardingDone onDone) {
         final Dialog dlg = fullPageDialog();
+        if (Build.VERSION.SDK_INT >= 30 && dlg.getWindow() != null) {
+            // Content runs behind the system bars; insets pad only
+            // the scrolling UI, never the animation.
+            dlg.getWindow().setDecorFitsSystemWindows(false);
+        }
+        // Page 1 is a full-page boot animation: the anim view fills
+        // the whole dialog edge to edge behind everything and the
+        // language UI sits directly on it, no panel or border.
+        // Later pages hide the anim and restore the page background.
+        final FrameLayout obRoot = new FrameLayout(this);
+        obRoot.setBackgroundColor(0xFF050708);
+        final WelcomeAnimView welcome = new WelcomeAnimView();
+        welcomeAnim = welcome;
+        obRoot.addView(welcome, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setPadding(64, 56, 64, 48);
-        page.setBackground(pageBgDrawable());
+        page.setPadding(dp(16), 0, dp(16), dp(14));
+        page.setBackgroundColor(Color.TRANSPARENT);
 
-        ImageView logo = logoView(); // 80dp
-        LinearLayout.LayoutParams logoLp = lp(dp(62), dp(62), 0);
+        // Flexible spacers (pages 2-6) centre the content
+        // vertically instead of leaving the bottom half empty.
+        final View topFlex = new View(this);
+        // Declared here (added to the page at the bottom later) so
+        // the render lambda below can capture it.
+        final View bottomFlex = new View(this);
+        page.addView(topFlex, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LogoView logo = logoView(88); // canvas-drawn, bigger top icon
+        LinearLayout.LayoutParams logoLp = lp(dp(88), dp(88), 0);
         logoLp.gravity = Gravity.CENTER_HORIZONTAL;
         page.addView(logo, logoLp);
+        // Gentle breathing float so the top icon feels alive.
+        final android.animation.ValueAnimator logoFloat =
+                android.animation.ValueAnimator.ofFloat(0f, 1f);
+        logoFloat.setDuration(2400);
+        logoFloat.setRepeatCount(
+                android.animation.ValueAnimator.INFINITE);
+        logoFloat.setRepeatMode(
+                android.animation.ValueAnimator.REVERSE);
+        logoFloat.setInterpolator(
+                new android.view.animation.AccelerateDecelerateInterpolator());
+        logoFloat.addUpdateListener(a -> {
+            float f = (Float) a.getAnimatedValue();
+            float sc = 1f + f * 0.045f;
+            logo.setScaleX(sc);
+            logo.setScaleY(sc);
+            logo.setTranslationY(-dp(4) * f);
+        });
+        logoFloat.start();
+        // Font Awesome per-page icon (pages 2-6).
+        final TextView pageIcon = new TextView(this);
+        pageIcon.setTypeface(fa());
+        pageIcon.setTextSize(64);
+        pageIcon.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams pageIconLp =
+                lp(dp(112), dp(112), 0);
+        pageIconLp.gravity = Gravity.CENTER_HORIZONTAL;
+        page.addView(pageIcon, pageIconLp);
 
         final ImageView icon = icon(R.drawable.ic_globe, 160, accentOnGlass());
         LinearLayout.LayoutParams obIconLp = lp(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -4718,17 +6429,39 @@ public class MainActivity extends Activity {
         obIconLp.gravity = Gravity.CENTER_HORIZONTAL;
         obIconLp.setMargins(0, 22, 0, 4);
         page.addView(icon, obIconLp);
+
+        // Page-1 spacer: keeps the animation stage clear above the
+        // content, sized so title + all 8 language options + Next fit
+        // one screen (the page still scrolls on very short screens).
+        final View spacer = new View(this);
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int spacerH = Math.max(dp(96), Math.min(
+                (int) (screenH * 0.30f), screenH - dp(452)));
+        page.addView(spacer, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                spacerH, 0));
+
+        // Panel holds title/body/dots/options/controls on every
+        // page; only page 1 gives it the dark glass background.
+        final LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        page.addView(content, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+
         final TextView title = tv("", 24, textC(), true);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, 14, 0, 12);
-        page.addView(title);
+        title.setSingleLine(false);
+        title.setPadding(dp(24), dp(14), dp(24), dp(10));
+        content.addView(title);
         final TextView body = tv("", 16, mutedC(), false);
         body.setGravity(Gravity.CENTER);
-        page.addView(body);
+        body.setSingleLine(false);
+        body.setPadding(dp(24), 0, dp(24), 0);
+        body.setLineSpacing(0f, 1.25f);
+        content.addView(body);
         final TextView dots = tv("", 16, accentOnGlass(), false);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, 18, 0, 14);
-        page.addView(dots);
+        content.addView(dots);
 
         // language buttons (only visible on page 0)
         final LinearLayout langBox = new LinearLayout(this);
@@ -4751,12 +6484,17 @@ public class MainActivity extends Activity {
                 R.drawable.ic_star};
         final Button prev = new Button(this);
         final Button next = new Button(this);
+        // Language setup stays hidden while the activation
+        // sequence plays alone, then fades/slides in.
+        final boolean[] setupRevealed = {welcome.reducedMotion()};
+        final boolean[] darkPreview = {false};
         // legal buttons + agree hint (only visible on last page)
         final LinearLayout legalBox = new LinearLayout(this);
         legalBox.setOrientation(LinearLayout.VERTICAL);
         final TextView agreeText = tv("", 14, mutedC(), false);
         agreeText.setGravity(Gravity.CENTER);
-        agreeText.setPadding(0, 8, 0, 24);
+        agreeText.setPadding(dp(24), dp(8), dp(24), dp(24));
+        agreeText.setSingleLine(false);
         legalBox.addView(agreeText);
         final Button obPrivacyBtn = pageButton("", false);
         obPrivacyBtn.setOnClickListener(v -> legalPage(true));
@@ -4773,7 +6511,7 @@ public class MainActivity extends Activity {
                 String[] titleKeys = {"ob0t", "obdarkt", "obthemet", "ob1t", "ob2t", "ob3t"};
                 String[] bodyKeys = {"ob0b", "obdarkb", "obthemeb", "ob1b", "ob2b", "ob3b"};
                 icon.setImageResource(icons[step[0]]);
-                icon.setColorFilter(accentOnGlass(), PorterDuff.Mode.SRC_IN);
+                icon.setColorFilter(0xFF1A2433, PorterDuff.Mode.SRC_IN);
                 // icon morph pop on page change only (not language/theme
                 // re-render): scale + rotation, no alpha, so nothing flashes
                 if (step[0] != lastStep[0]) {
@@ -4781,69 +6519,197 @@ public class MainActivity extends Activity {
                     icon.animate().cancel();
                     morphPop(icon);
                 }
-                page.setBackground(pageBgDrawable());
-                title.setTextColor(textC());
-                body.setTextColor(mutedC());
-                dots.setTextColor(accentOnGlass());
+                boolean first = step[0] == 0;
+                if (!first) darkPreview[0] = true;
+                boolean obDark = darkPreview[0] && dark;
+                int ink = obDark ? 0xFFF2F6FF : 0xFF1A2433;
+                int mutedInk = obDark ? 0xFFB9C6DA : 0xFF3D4C63;
+                welcome.setDarkPreview(obDark);
+                // Page 1: transparent window/page so the animation
+                // reaches every edge; white icons over the black
+                // stage. Other pages restore the normal page look.
+                if (dlg.getWindow() != null) {
+                    dlg.getWindow().setBackgroundDrawable(
+                            new android.graphics.drawable.ColorDrawable(
+                                    Color.TRANSPARENT));
+                    dlg.getWindow().setStatusBarColor(Color.TRANSPARENT);
+                    dlg.getWindow().setNavigationBarColor(
+                            Color.TRANSPARENT);
+                    dlg.getWindow().getDecorView().setSystemUiVisibility(
+                            (first && !setupRevealed[0]) || obDark ? 0
+                            : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                }
+                // Every page sits on the same settled blue-pink
+                // gradient (the welcome view stays as background),
+                // so there is no dark jump after page 1.
+                obRoot.setBackgroundColor(0xFF050708);
+                spacer.setVisibility(first ? View.VISIBLE : View.GONE);
+                page.setBackgroundColor(Color.TRANSPARENT);
+                if (first) page.setPadding(dp(16), 0, dp(16), dp(110));
+                else page.setPadding(dp(28), dp(8), dp(28), dp(100));
+                content.setBackground(null);
+                content.setPadding(0, 0, 0, 0);
+                if (!first) setupRevealed[0] = true;
+                if (!first || setupRevealed[0]) {
+                    // Setup revealed (or later page): fully visible.
+                    // The reveal animation itself is not cancelled
+                    // here so language taps mid-fade stay smooth.
+                    content.setVisibility(View.VISIBLE);
+                    if (!first) {
+                        content.animate().cancel();
+                        content.setAlpha(1f);
+                        content.setTranslationY(0f);
+                    }
+                } else {
+                    // Activation still playing alone: setup hidden
+                    // and untappable, the sequence plays through.
+                    content.setVisibility(View.INVISIBLE);
+                    content.setAlpha(0f);
+                    content.setTranslationY(dp(28));
+                }
+                title.setTextSize(first ? 21 : 20);
+                body.setTextSize(first ? 14 : 13);
+                dots.setTextSize(first ? 13 : 13);
+                if (first) {
+                    title.setPadding(dp(24), dp(2), dp(24), dp(4));
+                    dots.setPadding(0, dp(6), 0, dp(10));
+                } else {
+                    title.setPadding(dp(24), dp(8), dp(24), dp(6));
+                    dots.setPadding(0, dp(8), 0, dp(10));
+                }
+                // Dark setup-page text directly on the animation,
+                // soft white shadow only; no panel behind it.
+                title.setTextColor(ink);
+                body.setTextColor(mutedInk);
+                dots.setTextColor(ink);
+                title.setShadowLayer(6f, 0f, 1f, obDark ? 0x66000000 : 0x99FFFFFF);
+                body.setShadowLayer(6f, 0f, 1f, obDark ? 0x66000000 : 0x99FFFFFF);
+                dots.setShadowLayer(6f, 0f, 1f, obDark ? 0x66000000 : 0x99FFFFFF);
                 title.setText(t(titleKeys[step[0]]));
                 body.setText(t(bodyKeys[step[0]]));
                 StringBuilder d = new StringBuilder();
                 for (int i = 0; i < 6; i++) d.append(i == step[0] ? "● " : "○ ");
                 dots.setText(d.toString().trim());
+                welcome.setVisibility(View.VISIBLE);
+                welcome.setSlogan(t("obline2"), t("obwelcome"), dark);
+                if (!first || setupRevealed[0]) welcome.settleNow();
+                welcome.setRunning(true);
+                // After the animation settles, the logo returns
+                // at the top of the language page, filling the
+                // empty stage area; waves have faded out.
+                boolean showLogo = first && setupRevealed[0];
+                logo.setVisibility(showLogo ? View.VISIBLE : View.GONE);
+                String[] faPageIcons = {"\uf0ac", "\uf042",
+                        "\uf1fc", "\uf055", "\uf009", "\uf058"};
+                pageIcon.setText(faPageIcons[step[0]]);
+                pageIcon.setTextColor(ink);
+                pageIcon.setVisibility(first ? View.GONE : View.VISIBLE);
+                // Canvas logo at full opacity, no plate/padding:
+                // blue square reads on light and dark alike.
+                logo.animate().cancel();
+                logo.setAlpha(1f);
+                logo.setBackground(null);
+                logo.setPadding(0, 0, 0, 0);
+                logo.setElevation(0f);
+                logoLp.setMargins(0, first ? dp(44) : 0, 0, 0);
+                logo.setLayoutParams(logoLp);
+                ViewGroup.LayoutParams spacerLp = spacer.getLayoutParams();
+                spacerLp.height = first && setupRevealed[0]
+                        ? dp(14) : spacerH;
+                spacer.setLayoutParams(spacerLp);
+                // No stray page icon under the logo.
+                icon.setVisibility(View.GONE);
+                topFlex.setVisibility(first ? View.GONE : View.VISIBLE);
+                bottomFlex.setVisibility(first ? View.GONE : View.VISIBLE);
+                welcome.setDecorVisible(first);
                 langBox.setVisibility(step[0] == 0 ? View.VISIBLE : View.GONE);
                 darkBox.setVisibility(step[0] == 1 ? View.VISIBLE : View.GONE);
                 themeBox.setVisibility(step[0] == 2 ? View.VISIBLE : View.GONE);
                 legalBox.setVisibility(step[0] == 5 ? View.VISIBLE : View.GONE);
                 agreeText.setText(t("agreehint"));
-                agreeText.setTextColor(mutedC());
+                agreeText.setTextColor(mutedInk);
                 obPrivacyBtn.setText(t("privacy"));
-                obPrivacyBtn.setTextColor(textC());
-                obPrivacyBtn.setBackground(glassChip( 48));
+                obPrivacyBtn.setTextColor(ink);
+                obPrivacyBtn.setBackground(welcomeChipBg(false, obDark));
                 obTermsBtn.setText(t("terms"));
-                obTermsBtn.setTextColor(textC());
-                obTermsBtn.setBackground(glassChip( 48));
-                followLangBtn.setText("📱" + (langFollowSystem ? " ✓ " : " ")
+                obTermsBtn.setTextColor(ink);
+                obTermsBtn.setBackground(welcomeChipBg(false, obDark));
+                followLangBtn.setText((langFollowSystem ? "✓ " : "")
                         + t("followlang")
                         + (langFollowSystem ? t("current") : ""));
-                followLangBtn.setBackground(langFollowSystem
+                followLangBtn.setBackground(first
+                        ? welcomeChipBg(langFollowSystem, obDark)
+                        : langFollowSystem
                         ? glassBg(accentSoft(), 28) : glassCard(28));
-                followLangBtn.setTextColor(langFollowSystem
-                        ? accentOnGlass() : textC());
+                followLangBtn.setTextColor(obDark
+                        ? (langFollowSystem ? 0xFF1A2433 : ink)
+                        : langFollowSystem ? Color.WHITE : ink);
+                compoundFa(followLangBtn, "\uf10b",
+                        followLangBtn.getCurrentTextColor());
                 for (int i = 0; i < LANG_NAMES.length; i++) {
                     boolean sel = !langFollowSystem && i == lang;
+                    // Grid chips are half-width: the ✓ marks the
+                    // current language (the full-width follow row
+                    // above keeps the "(current)" wording).
                     langBtns[i].setText(LANG_FLAGS[i] + (sel ? " ✓ " : " ")
-                            + LANG_NAMES[i] + (sel ? t("current") : ""));
-                    langBtns[i].setBackground(sel ? glassChip(28) : glassCard(28));
-                    langBtns[i].setTextColor(textC());
+                            + LANG_NAMES[i]);
+                    langBtns[i].setBackground(first
+                            ? welcomeChipBg(sel, obDark)
+                            : sel ? glassChip(28) : glassCard(28));
+                    langBtns[i].setTextColor(obDark ? (sel ? 0xFF1A2433 : ink) : (sel ? Color.WHITE : ink));
                 }
-                String[] darkLabels = {"📱 " + t("followdark"),
-                        "☀️ " + t("lightmode"), "🌙 " + t("darkmode")};
+                String[] darkLabels = {t("followdark"),
+                        t("lightmode"), t("darkmode")};
+                String[] darkFa = {"\uf10b", "\uf185", "\uf186"};
                 for (int i = 0; i < 3; i++) {
                     boolean sel = i == darkMode;
                     darkBtns[i].setText(darkLabels[i]
                             + (sel ? " ✓" + t("current") : ""));
-                    darkBtns[i].setBackground(sel
-                            ? glassBg(accentSoft(), 28) : glassCard(28));
-                    darkBtns[i].setTextColor(sel ? accentOnGlass() : textC());
+                    darkBtns[i].setBackground(welcomeChipBg(sel, obDark));
+                    darkBtns[i].setTextColor(obDark ? (sel ? 0xFF1A2433 : ink) : (sel ? Color.WHITE : ink));
+                    compoundFa(darkBtns[i], darkFa[i],
+                            darkBtns[i].getCurrentTextColor());
                 }
                 for (int i = 0; i < THEME_ACCENTS.length; i++) {
                     if (themeBtns[i] == null) continue;
-                    themeBtns[i].setText(THEME_DOTS[i] + " " + t("theme" + i)
+                    themeBtns[i].setText(t("theme" + i)
                             + (i == themeIdx ? " \u2713" + t("current") : ""));
-                    themeBtns[i].setBackground(i == themeIdx
-                            ? glassBg(accentSoft(), 28) : glassCard(28));
-                    themeBtns[i].setTextColor(i == themeIdx ? accentOnGlass() : textC());
+                    themeBtns[i].setBackground(welcomeChipBg(i == themeIdx, obDark));
+                    themeBtns[i].setTextColor(obDark
+                            ? (i == themeIdx ? 0xFF1A2433 : ink)
+                            : (i == themeIdx ? Color.WHITE : ink));
+                    compoundFa(themeBtns[i],
+                            i == 6 ? "\uf1fc" : i == 7 ? "\uf186" : "\uf111",
+                            i == 6 || i == 7
+                                    ? themeBtns[i].getCurrentTextColor()
+                                    : THEME_ACCENTS[i]);
                 }
-                prev.setTextColor(textC());
-                prev.setBackground(glassChip(48));
-                next.setBackground(bg(accent(), 48));
+                // Grey capsule buttons like the reference:
+                // light grey pill, black arrow; reads on the
+                // black opening stage too.
+                GradientDrawable prevBg = new GradientDrawable();
+                prevBg.setShape(GradientDrawable.RECTANGLE);
+                prevBg.setCornerRadius(dp(999));
+                prevBg.setColor(0xE6E9E9EC);
+                prev.setTextColor(0xFF1A2433);
+                prev.setBackground(prevBg);
+                GradientDrawable nextBg = new GradientDrawable();
+                nextBg.setShape(GradientDrawable.RECTANGLE);
+                nextBg.setCornerRadius(dp(999));
+                nextBg.setColor(0xE6E9E9EC);
+                next.setTextColor(0xFF1A2433);
+                next.setBackground(nextBg);
+                next.setElevation(dp(6));
                 prev.setText(t("prev"));
-                compoundIcon(prev, R.drawable.ic_chevron_left, textC());
-                compoundIcon(next, step[0] == 5 ? R.drawable.ic_check : R.drawable.ic_chevron_right, Color.WHITE);
-                compoundIcon(obPrivacyBtn, R.drawable.ic_info, textC());
-                compoundIcon(obTermsBtn, R.drawable.ic_book, textC());
-                prev.setVisibility(step[0] == 0 ? View.INVISIBLE : View.VISIBLE);
-                next.setText(step[0] == 5 ? t("start") : t("next"));
+                compoundFa(prev, "\uf060", 0xFF1A2433);
+                compoundFa(obPrivacyBtn, "\uf05a", ink);
+                compoundFa(obTermsBtn, "\uf02d", ink);
+                prev.setVisibility(first ? View.GONE : View.VISIBLE);
+                next.setTypeface(fa());
+                next.setText(step[0] == 5 ? "\uf00c" : "\uf061");
+                next.setContentDescription(
+                        step[0] == 5 ? t("start") : t("next"));
             }
         };
 
@@ -4851,7 +6717,8 @@ public class MainActivity extends Activity {
         followLangBtn.setSingleLine(true);
         followLangBtn.setGravity(Gravity.CENTER);
         followLangBtn.setTextSize(15);
-        followLangBtn.setPadding(36, 7, 36, 7);
+        followLangBtn.setMinimumHeight(dp(42));
+        followLangBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
         followLangBtn.setOnClickListener(v -> {
             if (!langFollowSystem) {
                 langFollowSystem = true;
@@ -4865,15 +6732,19 @@ public class MainActivity extends Activity {
         });
         langBox.addView(followLangBtn, margins(lp(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, dp(8)));
+        // Two-column grid so all 8 options fit one screen under the
+        // animation stage instead of a tall single-column list.
+        LinearLayout langRow = null;
         for (int pos = 0; pos < LANG_ORDER.length; pos++) {
             final int idx = LANG_ORDER[pos];
             Button b = new Button(this);
             b.setAllCaps(false);
             b.setSingleLine(true);
             b.setGravity(Gravity.CENTER);
-            b.setTextSize(15);
-            b.setPadding(36, 7, 36, 7);
+            b.setTextSize(14);
+            b.setMinimumHeight(dp(42));
+            b.setPadding(dp(8), dp(6), dp(8), dp(6));
             b.setOnClickListener(v -> {
                 if (langFollowSystem || idx != lang) {
                     langFollowSystem = false;
@@ -4885,8 +6756,22 @@ public class MainActivity extends Activity {
                 render.run();
             });
             langBtns[idx] = b;
-            langBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
+            if (pos % 2 == 0) {
+                langRow = new LinearLayout(this);
+                langRow.setOrientation(LinearLayout.HORIZONTAL);
+                langBox.addView(langRow, margins(lp(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 0),
+                        0, 0, 0, dp(6)));
+            }
+            langRow.addView(b, margins(lp(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1),
+                    0, 0, pos % 2 == 0 ? dp(8) : 0, 0));
+            if (pos == LANG_ORDER.length - 1 && pos % 2 == 0) {
+                // Keep the last chip half-width like the others.
+                langRow.addView(new View(this), lp(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            }
         }
         for (int i = 0; i < 3; i++) {
             final int mode = i;
@@ -4894,8 +6779,9 @@ public class MainActivity extends Activity {
             b.setAllCaps(false);
             b.setSingleLine(true);
             b.setGravity(Gravity.CENTER);
-            b.setTextSize(15);
-            b.setPadding(36, 7, 36, 7);
+            b.setTextSize(14);
+            b.setMinimumHeight(dp(42));
+            b.setPadding(dp(14), dp(7), dp(14), dp(7));
             b.setOnClickListener(v -> {
                 if (mode != darkMode) {
                     darkMode = mode;
@@ -4909,16 +6795,30 @@ public class MainActivity extends Activity {
             });
             darkBtns[i] = b;
             darkBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, dp(8)));
         }
-        for (int pos = 0; pos < THEME_ORDER.length; pos++) {
-            final int idx = THEME_ORDER[pos];
+        // Fewer choices here: follow-system, night mist and three
+        // main colours. Settings keeps the full list, and a
+        // previously chosen hidden style is appended so its
+        // check mark still shows and the stored value is kept.
+        int[] obThemes = {6, 7, 1, 2, 3};
+        boolean themeShown = false;
+        for (int v : obThemes) if (v == themeIdx) themeShown = true;
+        if (!themeShown) {
+            int[] grown = new int[obThemes.length + 1];
+            System.arraycopy(obThemes, 0, grown, 0, obThemes.length);
+            grown[obThemes.length] = themeIdx;
+            obThemes = grown;
+        }
+        for (int pos = 0; pos < obThemes.length; pos++) {
+            final int idx = obThemes[pos];
             Button b = new Button(this);
             b.setAllCaps(false);
             b.setSingleLine(true);
             b.setGravity(Gravity.CENTER);
-            b.setTextSize(15);
-            b.setPadding(36, 7, 36, 7);
+            b.setTextSize(14);
+            b.setMinimumHeight(dp(42));
+            b.setPadding(dp(14), dp(7), dp(14), dp(7));
             b.setOnClickListener(v -> {
                 if (idx != themeIdx) {
                     themeIdx = idx;
@@ -4929,33 +6829,37 @@ public class MainActivity extends Activity {
                 render.run(); // in place, no flash; colours update at once
             });
             themeBtns[idx] = b;
+            // Original full-width pill look, just fewer of them.
             themeBox.addView(b, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, 6));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 0, 0, dp(8)));
         }
-        page.addView(langBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+        content.addView(langBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
-        page.addView(darkBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+        content.addView(darkBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
-        page.addView(themeBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+        content.addView(themeBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
-        page.addView(legalBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
+        content.addView(legalBox, lp(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        page.addView(bottomFlex, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.3f));
 
         prev.setAllCaps(false);
         prev.setTextColor(textC());
         prev.setBackground(glassChip( 48));
-        prev.setPadding(0, 24, 0, 24);
+        prev.setMinimumWidth(dp(104));
+        prev.setMinimumHeight(dp(56));
+        prev.setPadding(dp(18), dp(12), dp(18), dp(12));
         prev.setOnClickListener(v -> {
             if (step[0] > 0) fadeToStep(page, step, step[0] - 1, render);
         });
-        page.addView(prev, margins(lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0), 0, 8, 0, 16));
 
         next.setAllCaps(false);
         next.setTextColor(Color.WHITE);
-        next.setBackground(bg(accent(), 48));
-        next.setPadding(0, 30, 0, 30);
+        next.setTextSize(26);
+        next.setGravity(Gravity.CENTER);
+        next.setPadding(0, 0, 0, dp(2));
         next.setOnClickListener(v -> {
+            if (obTransitioning) return;
             if (step[0] >= 5) {
                 prefs().edit().putBoolean("onboarded", true).apply();
                 page.animate().alpha(0f).setDuration(220)
@@ -4964,20 +6868,93 @@ public class MainActivity extends Activity {
                 fadeToStep(page, step, step[0] + 1, render);
             }
         });
-        page.addView(next, lp(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        // Setup reveal: language UI fades/slides in over the
+        // settled gradient when the sequence reaches it .
+        final boolean[] revealStarted = {false};
+        welcome.setOnSetupReady(() -> {
+            if (revealStarted[0]) return;
+            revealStarted[0] = true;
+            setupRevealed[0] = true;
+            if (step[0] == 0) {
+                render.run();
+                logo.setAlpha(0f);
+                logo.animate().alpha(1f).setDuration(700)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+                content.setVisibility(View.VISIBLE);
+                content.animate().cancel();
+                content.animate().alpha(1f).translationY(0f)
+                        .setDuration(850)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+            } else {
+                content.setAlpha(1f);
+                content.setTranslationY(0f);
+            }
+        });
+        // No tap-to-skip: tapping the page does nothing to the
+        // animation speed. Only the next capsule advances.
 
         render.run();
         page.setAlpha(0f);
         page.animate().alpha(1f).setDuration(360).start();
+        // Activation plays full-screen alone first; the setup
+        // reveal callback above brings the options in. Reduced
+        // motion: setup visible immediately.
+        if (welcome.reducedMotion()) {
+            content.setVisibility(View.VISIBLE);
+            content.setAlpha(1f);
+            content.setTranslationY(0f);
+        }
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setBackgroundColor(Color.TRANSPARENT);
         sv.addView(page, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        dlg.setContentView(sv);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        obRoot.addView(sv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Controls anchored to the page bottom OUTSIDE the scroll
+        // view: the next arrow can never scroll off-screen.
+        final FrameLayout controls = new FrameLayout(this);
+        FrameLayout.LayoutParams prevLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(56));
+        prevLp.gravity = Gravity.BOTTOM | Gravity.START;
+        controls.addView(prev, prevLp);
+        FrameLayout.LayoutParams nextLp = new FrameLayout.LayoutParams(
+                dp(136), dp(56));
+        nextLp.gravity = Gravity.BOTTOM | Gravity.END;
+        controls.addView(next, nextLp);
+        obRoot.addView(controls, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // Pad controls above the navigation bar; the animation
+        // itself still runs edge to edge behind the bars.
+        controls.setOnApplyWindowInsetsListener((view, insets) -> {
+            int l, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars()
+                                | WindowInsets.Type.displayCutout());
+                l = bars.left; r = bars.right; b = bars.bottom;
+            } else {
+                l = insets.getSystemWindowInsetLeft();
+                r = insets.getSystemWindowInsetRight();
+                b = insets.getSystemWindowInsetBottom();
+            }
+            view.setPadding(dp(20) + l, 0, dp(20) + r, dp(22) + b);
+            return insets;
+        });
+        controls.requestApplyInsets();
+        dlg.setContentView(obRoot);
+        // Insets pad only the scrolling content; the animation
+        // itself runs edge to edge behind the system bars.
         applySystemInsets(sv);
         dlg.setOnDismissListener(d -> {
+            content.animate().cancel();
+            logoFloat.cancel();
+            welcome.setRunning(false);
+            if (welcomeAnim == welcome) welcomeAnim = null;
             if (uiChanged[0]) build();
             if (onDone != null) onDone.run(uiChanged[0]);
         });

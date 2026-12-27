@@ -38,6 +38,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             String[] p = line.split("\u0001", -1);
             if (p.length < 6) continue;
             if ("1".equals(p[4])) continue; // completed
+            if (p.length > 14 && !"0".equals(p[14])) continue; // in trash bin
             if (taskId > 0) {
                 if (p.length > 6) {
                     try {

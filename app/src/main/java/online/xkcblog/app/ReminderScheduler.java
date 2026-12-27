@@ -260,6 +260,7 @@ public final class ReminderScheduler {
                 }
                 if (p.length > 7) location = unesc(p[7]);
                 boolean syncAlarm = p.length <= 11 || !"0".equals(p[11]);
+                if (p.length > 14 && !"0".equals(p[14])) done = true; // trashed: cancel, never remind
                 if (id > 0) {
                     // Persistent shade notification for every
                     // incomplete task; syncAlarm only gates the
