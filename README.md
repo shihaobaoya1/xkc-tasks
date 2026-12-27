@@ -4,14 +4,16 @@
 
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
-**最新版本：v3.0.1（2026-12-25）**
+**最新版本：v3.0.2（2026-12-27）**
+- 全新 ColorOS 風格激活動畫新手教學
+- 新增垃圾桶，刪除先進垃圾桶，30 天自動清理
+- 新增任務清單項目，可打勾
+- 共同創作：熙然、小可辰
+- 關於頁新增主題歌鏈接
+- 版本號連按 7 次有煙花彩蛋
 - 修復了一些已知問題
-- 修復了一些通知問題
-- 新增同步鬧鐘與日曆
-- 新增地點
-- 分類支持自定義
 
-Latest: v3.0.1 — Fixed some known issues; fixed notification issues; added per-task sync alarm and calendar; added location; custom categories supported.
+Latest: v3.0.2 — ColorOS-style activation onboarding; trash bin with 30-day auto-clean; checklist items inside tasks; co-creators; theme song link in About; tap version 7 times for fireworks; bug fixes.
 
 
 ## 下載 / Download
@@ -42,10 +44,12 @@ Latest: v3.0.1 — Fixed some known issues; fixed notification issues; added per
 - Material 3 Expressive 介面＋細膩液態玻璃質感，浮動膠囊底欄可按住拖動選分頁
 - 桌面小工具實時更新：切主題、深淺、語言或改任務，立刻同步
 - 設定裡可添加桌面小組件
-- morphicons 線條圖標：所有選項都有圖標，中等大小，底部菜單切換帶彈簧變形動畫
+- 垃圾桶：左滑刪除先進垃圾桶，可還原或永久刪除，30 天自動清理
+- 任務清單項目：每件任務可加清單並打勾
+- ColorOS 風格激活動畫新手教學，Font Awesome 圖標
 - 分類／優先級／重複選擇改圓角主題彈窗，每行帶圖標，選中打勾
-- 設定底部菜單分頁；檢查更新與重新看新手教學在設定 → 關於 Tasks 裡
-- 開屏教學、深色模式、關於頁面（版本、作者、更新日誌、隱私權政策、用戶協議、聯絡作者官方圖標，含 GitHub 連結）
+- 設定底部菜單分頁；檢查更新在設定 → 關於 Tasks → 檢查更新
+- 開屏教學、深色模式、關於頁面（版本、作者、更新日誌、隱私權政策、用戶協議、聯絡主要小可辰開發工程師、主題歌鏈接、共同創作熙然與小可辰；版本號連按 7 次煙花彩蛋）
 - 最低支援 Android 7.0（API 24）
 
 ## 聯絡作者 / Contact
@@ -80,4 +84,4 @@ GNU General Public License v3.0，見 [LICENSE](LICENSE)。再發布請保留原
 
 ## 版本 / Version
 
-v3.0.1（2026-12-25）
+v3.0.2（2026-12-27）
