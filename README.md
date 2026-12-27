@@ -5,7 +5,7 @@
 A free, open-source, offline-first todo app with no server, by **XIAO KE CHEN**.
 
 **最新版本：v3.0.2（2026-12-27）**
-- 全新 ColorOS 風格激活動畫新手教學
+- 全新風格激活動畫新手教學
 - 新增垃圾桶，刪除先進垃圾桶，30 天自動清理
 - 新增任務清單項目，可打勾
 - 共同創作：熙然、小可辰
