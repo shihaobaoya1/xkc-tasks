@@ -1,0 +1,3 @@
+v3.0.3
+• Seven languages in sync: About page theme song, co-creators and roles now follow your language
+• Added Water gives life to all things to About
